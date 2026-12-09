@@ -38,3 +38,24 @@ describe('HandSideStabilizer', () => {
     expect(s.assign([])).toHaveLength(0);
   });
 });
+
+import { SideConvention } from '../src/core/handAssign';
+
+describe('SideConvention', () => {
+  const obs = (rx: number, lx: number) => [
+    { side: 'Right' as const, score: 1, lm: [rx, 0.5, 0] },
+    { side: 'Left' as const, score: 1, lm: [lx, 0.5, 0] },
+  ];
+  it('keeps labels when the right hand is on the image left', () => {
+    const c = new SideConvention();
+    for (let i = 0; i < 30; i++) c.observe(obs(0.3, 0.7));
+    expect(c.word('Left')).toBe('left');
+  });
+  it('swaps words when labels are consistently mirrored', () => {
+    const c = new SideConvention();
+    for (let i = 0; i < 10; i++) c.observe(obs(0.7, 0.3));
+    expect(c.swapped).toBe(false); // not enough evidence yet
+    for (let i = 0; i < 20; i++) c.observe(obs(0.7, 0.3));
+    expect(c.word('Left')).toBe('right');
+  });
+});

@@ -90,7 +90,7 @@ Data flow: video → HandTracker → `HandFrame[]` → `segment` → `SkillPack`
 - [x] **M0 Scaffold** — Vite + TS + Vitest, blueprint shell, hash routing, local MediaPipe assets script
 - [x] **M1 Matching core** — features, DTW (batch + streaming), scoring, synthetic fixture, tests (S1, S2, S5 benchmark)
 - [x] **M2 Expert extractor** — tracker wrapper, frame sampling, segmentation, skill pack export/import, tests (S3)
-- [ ] **M3 Live coach** — webcam loop, coach engine, ghost hands, per-step %, spoken tips, demo mode, tests (S4)
+- [x] **M3 Live coach** — webcam loop, coach engine, ghost hands, per-step %, spoken tips, demo mode, tests (S4)
 - [ ] **M4 Rep log** — IndexedDB with consent, history page with charts, tests (S6 consent)
 - [ ] **M5 Docs** — README (run, real video test, what works, what is shaky, next 5)
 - [ ] **Q1–Q3 Quality passes** — strict review → REVIEW.md → fixes (accuracy, 30 fps, UI polish)

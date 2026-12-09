@@ -67,3 +67,14 @@ export function download(name: string, data: string, type = 'application/json'):
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Segmented toggle (radio-like buttons). */
+export function segButtons(values: string[], initial: string, onChange: (v: string) => void): { el: HTMLElement; set: (v: string) => void } {
+  const btns = values.map((v) =>
+    h('button', { type: 'button', 'aria-pressed': v === initial ? 'true' : 'false', onclick: () => (set(v), onChange(v)) }, v),
+  );
+  function set(v: string): void {
+    btns.forEach((b) => b.setAttribute('aria-pressed', b.textContent === v ? 'true' : 'false'));
+  }
+  return { el: h('div', { class: 'seg', role: 'group' }, ...btns), set };
+}

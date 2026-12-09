@@ -181,9 +181,11 @@ export interface DistanceWeights {
   missing: number;
   /** inter-hand differences are capped (palm units) so one wild frame cannot dominate. */
   interCap: number;
+  /** palm units → distance units for the inter-hand term */
+  interScale: number;
 }
 
-export const DEFAULT_WEIGHTS: DistanceWeights = { pos: 1, ang: 1, inter: 0.35, z: 0.5, missing: 0.9, interCap: 4 };
+export const DEFAULT_WEIGHTS: DistanceWeights = { pos: 1, ang: 1, inter: 0.7, z: 0.5, missing: 0.9, interCap: 4, interScale: 0.5 };
 
 /** Mean per-joint position error (palm units) between two hands' feature blocks. */
 export function handPosError(a: Float32Array, b: Float32Array, off: number, z = DEFAULT_WEIGHTS.z): number {
@@ -209,30 +211,36 @@ export function handAngError(a: Float32Array, b: Float32Array, off: number): num
 /**
  * Distance between two frames' features. ≈0 for the same pose, ≈0.1 for MediaPipe
  * jitter, ≥0.5 for clearly different poses.
+ *
+ * Per-hand terms (and the inter-hand term) are combined as a weighted RMS rather than a
+ * mean, so one badly wrong hand cannot hide behind one perfect hand.
  */
 export function frameDistance(a: Float32Array, b: Float32Array, w: DistanceWeights = DEFAULT_WEIGHTS): number {
   let sum = 0;
   let wsum = 0;
+  const wh = w.pos + w.ang;
   for (let s = 0; s < 2; s++) {
     const pa = a[OFF_MASK + s] > 0.5;
     const pb = b[OFF_MASK + s] > 0.5;
     if (pa && pb) {
       const off = s * HAND_DIM;
-      sum += w.pos * handPosError(a, b, off, w.z) + w.ang * handAngError(a, b, off);
-      wsum += w.pos + w.ang;
+      const t = (w.pos * handPosError(a, b, off, w.z) + w.ang * handAngError(a, b, off)) / wh;
+      sum += wh * t * t;
+      wsum += wh;
     } else if (pa !== pb) {
-      sum += w.missing * (w.pos + w.ang);
-      wsum += w.pos + w.ang;
+      sum += wh * w.missing * w.missing;
+      wsum += wh;
     }
   }
   if (a[OFF_MASK] > 0.5 && a[OFF_MASK + 1] > 0.5 && b[OFF_MASK] > 0.5 && b[OFF_MASK + 1] > 0.5) {
     const dx = a[OFF_INTER] - b[OFF_INTER];
     const dy = a[OFF_INTER + 1] - b[OFF_INTER + 1];
     const dz = (a[OFF_INTER + 2] - b[OFF_INTER + 2]) * w.z;
-    sum += w.inter * Math.min(Math.sqrt(dx * dx + dy * dy + dz * dz), w.interCap);
+    const t = Math.min(Math.sqrt(dx * dx + dy * dy + dz * dz), w.interCap) * w.interScale;
+    sum += w.inter * t * t;
     wsum += w.inter;
   }
-  return wsum > 0 ? sum / wsum : 0;
+  return wsum > 0 ? Math.sqrt(sum / wsum) : 0;
 }
 
 /** Element-wise mean of feature vectors (mask entries become presence fractions). */

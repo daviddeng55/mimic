@@ -1,5 +1,691 @@
-import { h } from '../ui/dom';
+/**
+ * SHEET 03 — Live coach.
+ * Webcam (or a synthetic demo learner) → MediaPipe Hands → 1€ filter → CoachEngine
+ * (streaming DTW per step) → ghost hands, match %, spoken tips, rep log.
+ */
+import { CoachEngine, type CoachEvent, type CoachUpdate } from '../core/coachEngine';
+import { learnerFixture, perturbFrames } from '../core/fixture';
+import { anchorOf, placeGhost, sharedSides, smoothAnchor, type Anchor } from '../core/ghost';
+import { HandSideStabilizer, SideConvention } from '../core/handAssign';
+import { OneEuro } from '../core/oneEuro';
+import { packAspect, stepDuration } from '../core/skillpack';
+import type { HandFrame, HandObs, Rep, Side, SkillPack } from '../core/types';
+import { activePack, allPacks, chooseActive } from '../packs';
+import { ConsentError, getPrefs, hasConsent, saveRep, setConsent, setPrefs, type Prefs } from '../store/db';
+import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
+import { COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
+import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
+import type { HandTracker } from '../vision/handTracker';
 
-export function mount(root: HTMLElement): void {
-  root.append(h('p', { class: 'lede' }, 'Coming in the next milestone.'));
+type Mode = 'idle' | 'starting' | 'camera' | 'demo';
+type DemoKind = 'good' | 'sloppy' | 'wrong';
+
+const REC_FPS = 15;
+
+export async function mount(root: HTMLElement): Promise<() => void> {
+  let pack: SkillPack = await activePack();
+  let engine = new CoachEngine(pack);
+  let prefs: Prefs = getPrefs();
+  let mode: Mode = 'idle';
+  let demoKind: DemoKind = 'good';
+  let aspect = 4 / 3;
+  let disposed = false;
+
+  // camera
+  let stream: MediaStream | null = null;
+  let tracker: HandTracker | null = null;
+  let vfcHandle = 0;
+  let rafHandle = 0;
+  let lastVideoTime = -1;
+  // demo
+  let demoFrames: HandFrame[] = [];
+  let demoStart = 0;
+  let demoIdx = 0;
+  // per-frame state
+  let clock0 = performance.now();
+  let lastUpdate: CoachUpdate | null = null;
+  let lastHands: HandObs[] = [];
+  let anchor: Anchor | null = null;
+  let anchorKey = '';
+  const filters: Record<Side, OneEuro> = { Left: new OneEuro(63), Right: new OneEuro(63) };
+  const stab = new HandSideStabilizer();
+  const conv = new SideConvention();
+  engine.tipCtx = { sideWord: (s) => conv.word(s) };
+  let repFrames: HandFrame[] = [];
+  let lastRecT = -Infinity;
+  let repSaved = false;
+  // perf
+  let fps = 0;
+  let detMs = 0;
+  let matchMs = 0;
+  let lastFrameAt = 0;
+  let lastSideRender = 0;
+
+  // ---------------------------------------------------------------- elements
+  const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
+  const overlay = h('canvas', { class: 'co-overlay' });
+  const hudL = h('span', {}, 'IDLE');
+  const hudR = h('span', {}, '');
+  const legend = h('div', { class: 'legend co-legend' }, h('span', { class: 'ex' }, h('i'), 'expert ghost'), h('span', { class: 'le' }, h('i'), 'you'), h('span', { class: 'at' }, h('i'), 'angles / spacing'));
+
+  const packSelect = h('select', { 'aria-label': 'Skill pack' });
+  const demoSeg = segButtons(['good', 'sloppy', 'wrong'], 'good', (v) => (demoKind = v as DemoKind));
+  const camBtn = h('button', { class: 'btn primary' }, 'Start camera');
+  const demoBtn = h('button', { class: 'btn' }, 'Run demo learner');
+  const startMsg = h('div', { class: 'dim', style: 'font-size:12px;max-width:44ch' }, 'Camera frames are processed on this device and never uploaded.');
+  const empty = h(
+    'div',
+    { class: 'stage-empty co-empty' },
+    h('div', { class: 'label' }, 'APPARATUS READY'),
+    h('div', { class: 'co-empty-title' }, 'Hold both hands in view, then follow the cyan ghost.'),
+    h('div', { class: 'row', style: 'justify-content:center' }, camBtn),
+    h('div', { class: 'row', style: 'justify-content:center' }, demoBtn, demoSeg.el),
+    startMsg,
+  );
+  const result = h('div', { class: 'co-result', hidden: true });
+  const stage = h('div', { class: 'stage co-stage' }, video, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, result);
+
+  const tipText = h('span', { class: 'co-tip-text' }, 'Tips appear here when you drift from the expert.');
+  const tipBar = h('div', { class: 'co-tip', 'aria-live': 'polite' }, h('span', { class: 'label' }, 'NOTE ▸'), tipText);
+
+  const restartBtn = h('button', { class: 'btn', title: 'Restart the rep (R)' }, 'Restart rep ', h('span', { class: 'k' }, 'R'));
+  const skipBtn = h('button', { class: 'btn', title: 'Skip this step (N)' }, 'Skip step ', h('span', { class: 'k' }, 'N'));
+  const stopBtn = h('button', { class: 'btn' }, 'Stop');
+  const toggles = {
+    voice: check('Voice tips', prefs.voice && speechAvailable(), (v) => (prefs = setPrefs({ voice: v }))),
+    ghost: check('Ghost', prefs.ghost, (v) => (prefs = setPrefs({ ghost: v }))),
+    labels: check('Angles', prefs.labels, (v) => (prefs = setPrefs({ labels: v }))),
+    mirror: check('Mirror', prefs.mirror, (v) => {
+      prefs = setPrefs({ mirror: v });
+      video.classList.toggle('mirrored', v);
+    }),
+  };
+  if (!speechAvailable()) (toggles.voice.querySelector('input') as HTMLInputElement).disabled = true;
+  const consent = check('Save my reps on this device (hand landmarks + scores, IndexedDB). Off = nothing is stored.', hasConsent(), (v) => {
+    setConsent(v);
+    toast(v ? 'Reps will be saved in this browser.' : 'Reps will not be saved.');
+  });
+  consent.classList.add('co-consent');
+
+  const stepNo = h('div', { class: 'co-stepno' }, 'STEP — / —');
+  const stepLabel = h('div', { class: 'co-steplabel' }, '—');
+  const stepMeter = h('div', { class: 'meter expert co-progress' }, h('i'));
+  const liveNum = h('span', { class: 'co-live-num num' }, '—');
+  const liveCaption = h('div', { class: 'label' }, 'Live match');
+  const gauge = h('div', { class: 'co-gauge' }, h('i'), ...[0, 25, 50, 75, 100].map((x) => h('span', { style: `left:${x}%` }, String(x))));
+  const stepScoreEl = h('span', { class: 'num' }, '—');
+  const expertCanvas = h('canvas', { class: 'co-expert' });
+  const expertCap = h('span', { class: 'label' }, 'DETAIL A — ', h('b', {}, 'Expert, this step'));
+  const scoreBody = h('tbody');
+  const totalEl = h('span', { class: 'num co-total' }, '—');
+  const repStatus = h('div', { class: 'mono dim', style: 'font-size:11px' }, '');
+
+  root.append(
+    h(
+      'div',
+      { class: 'co-head' },
+      h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 03'), 'Live coach'),
+      h('label', { class: 'field co-pack' }, h('span', { class: 'label' }, 'Skill pack'), packSelect),
+    ),
+    h(
+      'div',
+      { class: 'co-grid' },
+      h(
+        'div',
+        { class: 'stack' },
+        stage,
+        tipBar,
+        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror),
+        h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start' }, consent, legend),
+      ),
+      h(
+        'div',
+        { class: 'stack' },
+        h(
+          'section',
+          { class: 'frame' },
+          stepNo,
+          stepLabel,
+          stepMeter,
+          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, h('span', { class: 'co-pct' }, '%'))), h('div', { class: 'co-stepscore' }, h('div', { class: 'label' }, 'Step if ended now'), stepScoreEl)),
+          gauge,
+        ),
+        h('section', { class: 'frame' }, h('div', { class: 'frame-head' }, expertCap, h('span', { class: 'label' }, 'loop')), expertCanvas),
+        h(
+          'section',
+          { class: 'frame' },
+          h('div', { class: 'frame-head' }, h('span', { class: 'label' }, 'SCHEDULE C — ', h('b', {}, 'Step scores'))),
+          h('table', { class: 'spec co-scores' }, h('thead', {}, h('tr', {}, h('th', { class: 'n' }, 'No.'), h('th', {}, 'Step'), h('th', { class: 'n' }, 'Exp.'), h('th', { class: 'n' }, 'Match'))), scoreBody),
+          h('div', { class: 'co-totalrow' }, h('span', { class: 'label' }, 'Rep total (duration-weighted)'), totalEl),
+          repStatus,
+        ),
+      ),
+    ),
+  );
+  video.classList.toggle('mirrored', prefs.mirror);
+
+  // ---------------------------------------------------------------- pack selection
+  async function fillPacks(): Promise<void> {
+    const packs = await allPacks();
+    packSelect.replaceChildren(...packs.map((p) => h('option', { value: p.id, selected: p.id === pack.id }, `${p.name} · ${p.steps.length} steps`)));
+  }
+  packSelect.addEventListener('change', () => chooseActive(packSelect.value));
+  const onActive = async () => {
+    const next = await activePack();
+    if (next.id === pack.id) return;
+    await endRep('switch');
+    pack = next;
+    newEngine();
+    await fillPacks();
+    if (mode === 'demo') startDemo();
+  };
+  window.addEventListener('mimic:active-pack', onActive);
+
+  function newEngine(): void {
+    engine = new CoachEngine(pack);
+    engine.tipCtx = { sideWord: (s) => conv.word(s) };
+    resetRepState();
+  }
+
+  function resetRepState(): void {
+    repFrames = [];
+    lastRecT = -Infinity;
+    repSaved = false;
+    lastUpdate = null;
+    result.hidden = true;
+    tipText.textContent = 'Tips appear here when you drift from the expert.';
+    tipBar.classList.remove('hot');
+    renderScores();
+    renderSide(true);
+  }
+
+  // ---------------------------------------------------------------- camera
+  camBtn.addEventListener('click', () => void startCamera());
+  async function startCamera(): Promise<void> {
+    if (mode === 'starting') return;
+    stopAll();
+    mode = 'starting';
+    camBtn.disabled = true;
+    startMsg.textContent = 'Requesting camera…';
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera API here. Open the app on http://localhost or https.');
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' }, audio: false });
+      if (disposed) return stopAll();
+      video.srcObject = stream;
+      await video.play();
+      aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 4 / 3;
+      startMsg.textContent = 'Loading MediaPipe Hands…';
+      if (!tracker) {
+        const { HandTracker } = await import('../vision/handTracker');
+        tracker = await HandTracker.create();
+      }
+      if (disposed || !stream) return stopAll();
+      mode = 'camera';
+      empty.hidden = true;
+      video.hidden = false;
+      beginSession();
+      scheduleCamera();
+    } catch (e) {
+      const err = e as DOMException;
+      const msg =
+        err.name === 'NotAllowedError'
+          ? 'Camera permission was denied. Allow it in the address bar, or try the demo learner.'
+          : err.name === 'NotFoundError'
+            ? 'No camera found. Try the demo learner.'
+            : `Could not start: ${err.message}`;
+      startMsg.textContent = msg;
+      toast(msg, 'err', 6000);
+      stopAll();
+    } finally {
+      camBtn.disabled = false;
+    }
+  }
+
+  function scheduleCamera(): void {
+    if (mode !== 'camera') return;
+    if ('requestVideoFrameCallback' in video) vfcHandle = video.requestVideoFrameCallback(onCameraFrame);
+    else rafHandle = requestAnimationFrame(() => onCameraFrame());
+  }
+
+  function onCameraFrame(): void {
+    if (mode !== 'camera' || !tracker) return;
+    if (video.currentTime !== lastVideoTime && video.readyState >= 2) {
+      lastVideoTime = video.currentTime;
+      const now = performance.now();
+      const raw = tracker.detect(video, now);
+      const det = performance.now() - now;
+      detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
+      const t = (now - clock0) / 1000;
+      const hands = stab.assign(raw).map((hd) => {
+        const lm = hd.lm.slice();
+        filters[hd.side].filter(lm, t);
+        return { ...hd, lm };
+      });
+      for (const s of ['Left', 'Right'] as const) if (!hands.some((x) => x.side === s)) filters[s].reset();
+      process(hands, t, now);
+    }
+    scheduleCamera();
+  }
+
+  // ---------------------------------------------------------------- demo
+  demoBtn.addEventListener('click', () => startDemo());
+  function makeDemo(): { frames: HandFrame[]; aspect: number } {
+    const seed = 1 + Math.floor(Math.random() * 1000);
+    if (pack.source.synthetic && pack.id.startsWith('demo-')) {
+      return { frames: learnerFixture(demoKind, seed).frames, aspect: 4 / 3 };
+    }
+    const a = packAspect(pack);
+    const first = pack.steps[0].start;
+    const last = pack.steps[pack.steps.length - 1].end;
+    let src = pack.frames.slice(Math.max(0, first - pack.fps), Math.min(pack.frames.length, last + pack.fps));
+    if (pack.source.view === 'pov') {
+      // a webcam learner faces the camera: show them the 180°-turned expert
+      src = src.map((f) => ({ t: f.t, hands: f.hands.map((x) => ({ ...x, lm: x.lm.map((v, j) => (j % 3 === 0 ? 1 - v : j % 3 === 2 ? -v : v)) })) }));
+    }
+    if (demoKind === 'wrong') src = src.map((f, i) => ({ t: f.t, hands: src[src.length - 1 - i].hands }));
+    const frames = perturbFrames(src, {
+      fps: 30,
+      aspect: a,
+      seed,
+      noise: demoKind === 'sloppy' ? 0.007 : 0.0025,
+      speedJitter: demoKind === 'sloppy' ? 0.5 : 0.3,
+      offset: [0.04, 0.03],
+      scale: 0.9,
+    });
+    return { frames, aspect: a };
+  }
+
+  function startDemo(): void {
+    stopAll();
+    const d = makeDemo();
+    demoFrames = d.frames;
+    aspect = d.aspect;
+    demoIdx = 0;
+    mode = 'demo';
+    empty.hidden = true;
+    video.hidden = true;
+    beginSession();
+    demoStart = performance.now();
+    const tick = () => {
+      if (mode !== 'demo') return;
+      const now = performance.now();
+      const el = (now - demoStart) / 1000;
+      let pushed = false;
+      while (demoIdx < demoFrames.length && demoFrames[demoIdx].t <= el) {
+        process(demoFrames[demoIdx].hands, demoFrames[demoIdx].t, now);
+        demoIdx++;
+        pushed = true;
+      }
+      if (!pushed && demoIdx >= demoFrames.length && engine.state !== 'done' && demoFrames.length) {
+        // learner holds the final pose until the engine finishes or times out
+        process(demoFrames[demoFrames.length - 1].hands, el, now);
+      }
+      rafHandle = requestAnimationFrame(tick);
+    };
+    rafHandle = requestAnimationFrame(tick);
+  }
+
+  // ---------------------------------------------------------------- session
+  function beginSession(): void {
+    clock0 = performance.now();
+    stab.reset();
+    filters.Left.reset();
+    filters.Right.reset();
+    anchor = null;
+    lastFrameAt = 0;
+    fps = 0;
+    engine.reset();
+    resetRepState();
+  }
+
+  function stopAll(): void {
+    if (vfcHandle && 'cancelVideoFrameCallback' in video) video.cancelVideoFrameCallback(vfcHandle);
+    cancelAnimationFrame(rafHandle);
+    vfcHandle = 0;
+    rafHandle = 0;
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    video.srcObject = null;
+    mode = 'idle';
+    stopSpeaking();
+  }
+
+  stopBtn.addEventListener('click', async () => {
+    await endRep('stop');
+    stopAll();
+    empty.hidden = false;
+    result.hidden = true;
+    hudL.textContent = 'IDLE';
+    hudR.textContent = '';
+    drawStage();
+  });
+  restartBtn.addEventListener('click', () => void restart());
+  skipBtn.addEventListener('click', () => {
+    if (mode === 'idle') return;
+    handleEvents(engine.skip());
+    renderScores();
+  });
+
+  async function restart(): Promise<void> {
+    await endRep('restart');
+    engine.reset();
+    resetRepState();
+    if (mode === 'demo') startDemo();
+  }
+
+  /** Saves an unfinished rep when the learner bails out mid-way (if they did anything). */
+  async function endRep(_why: string): Promise<void> {
+    if (repSaved || engine.state !== 'active') return;
+    if (!engine.results.length && engine.lastT - engine.repStartT < 3) return;
+    await persistRep(false);
+  }
+
+  async function persistRep(completed: boolean): Promise<void> {
+    repSaved = true;
+    if (!hasConsent()) {
+      repStatus.textContent = 'Not saved — tick the consent box to keep a rep log.';
+      return;
+    }
+    const rep: Rep = {
+      skillId: pack.id,
+      skillName: pack.name,
+      createdAt: new Date().toISOString(),
+      durationSec: Math.round((engine.lastT - engine.repStartT) * 10) / 10,
+      total: engine.total(),
+      completed,
+      steps: engine.results.map((r) => ({ ...r, durationSec: Math.round(r.durationSec * 100) / 100 })),
+      frames: repFrames,
+      source: mode === 'demo' ? 'demo' : 'camera',
+    };
+    try {
+      const id = await saveRep(rep);
+      repStatus.textContent = `Saved as rep #${id}${completed ? '' : ' (unfinished)'}.`;
+    } catch (e) {
+      repStatus.textContent = e instanceof ConsentError ? 'Not saved — consent is off.' : `Save failed: ${(e as Error).message}`;
+    }
+  }
+
+  // ---------------------------------------------------------------- per frame
+  function process(hands: HandObs[], t: number, now: number): void {
+    if (lastFrameAt) {
+      const inst = 1000 / Math.max(1, now - lastFrameAt);
+      fps = fps ? fps * 0.9 + inst * 0.1 : inst;
+    }
+    lastFrameAt = now;
+    conv.observe(hands);
+    const m0 = performance.now();
+    const u = engine.push({ t, hands }, aspect);
+    const m = performance.now() - m0;
+    matchMs = matchMs ? matchMs * 0.9 + m * 0.1 : m;
+    if (engine.state === 'active' && t - lastRecT >= 1 / REC_FPS - 1e-3) {
+      lastRecT = t;
+      repFrames.push({ t: Math.round((t - engine.repStartT) * 1000) / 1000, hands: hands.map((x) => ({ side: x.side, score: Math.round(x.score * 100) / 100, lm: x.lm.map((v) => Math.round(v * 1e4) / 1e4) })) });
+    }
+    lastUpdate = u;
+    lastHands = hands;
+    if (u.events.length) handleEvents(u.events);
+    renderSide(u.events.length > 0);
+    drawStage();
+  }
+
+  function handleEvents(events: CoachEvent[]): void {
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'rep-start':
+          repStatus.textContent = 'Rep in progress…';
+          break;
+        case 'step-complete':
+        case 'step-timeout':
+          renderScores(ev.result.index);
+          if (ev.type === 'step-timeout') setTip(`Step ${ev.result.index + 1} timed out — moving on.`, false);
+          break;
+        case 'tip':
+          setTip(ev.tip.text, true);
+          break;
+        case 'rep-complete':
+          renderScores();
+          showResult(ev.total);
+          void persistRep(true);
+          break;
+      }
+    }
+  }
+
+  function setTip(text: string, say: boolean): void {
+    tipText.textContent = text;
+    tipBar.classList.remove('hot');
+    void tipBar.offsetWidth; // restart the highlight animation
+    tipBar.classList.add('hot');
+    if (say && prefs.voice) speak(text);
+  }
+
+  // ---------------------------------------------------------------- side panel
+  function renderSide(force: boolean): void {
+    const now = performance.now();
+    if (!force && now - lastSideRender < 90) return;
+    lastSideRender = now;
+    const n = engine.stepCount;
+    const done = engine.state === 'done';
+    const i = Math.min(engine.step, n - 1);
+    stepNo.textContent = done ? `REP COMPLETE · ${n} / ${n}` : `STEP ${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`;
+    stepLabel.textContent = done ? 'Well done — see the scores below.' : pack.steps[i].label;
+    const u = lastUpdate;
+    const prog = done ? 1 : u && engine.state === 'active' ? u.progress : 0;
+    (stepMeter.firstElementChild as HTMLElement).style.width = `${prog * 100}%`;
+    const live = u && engine.state === 'active' ? u.live : NaN;
+    liveNum.textContent = engine.state === 'waiting' ? '—' : done ? fmtPct(engine.total()) : fmtPct(live);
+    liveNum.style.color = done ? scoreColor(engine.total()) : scoreColor(live);
+    liveCaption.textContent = done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match';
+    (gauge.firstElementChild as HTMLElement).style.left = `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0))}%`;
+    stepScoreEl.textContent = u && engine.state === 'active' && Number.isFinite(u.dtw?.fullCost ?? NaN) && u.progress > 0.5 ? `${fmtPct(u.stepScore)} %` : '—';
+    const cur = scoreBody.querySelector<HTMLElement>(`tr[data-i="${i}"] .live`);
+    if (cur && !done && engine.state === 'active') {
+      cur.textContent = fmtPct(live);
+      cur.style.color = scoreColor(live);
+    }
+    totalEl.textContent = engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—';
+    const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
+    hudL.innerHTML = `${mode === 'camera' ? '<span class="on">● CAM</span>' : mode === 'demo' ? `<span class="on">● DEMO</span> ${demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
+    hudR.textContent = `HANDS ${lastHands.length}/2${conv.swapped ? ' · L/R SWAPPED' : ''}`;
+  }
+
+  function renderScores(flash = -1): void {
+    const n = pack.steps.length;
+    scoreBody.replaceChildren(
+      ...pack.steps.map((s, i) => {
+        const r = engine.results.find((x) => x.index === i);
+        const isCur = !r && i === engine.step && engine.state !== 'done';
+        const scoreCell = r
+          ? h('td', { class: 'n', style: `color:${scoreColor(r.score)}` }, `${fmtPct(r.score)}${r.completed ? '' : '*'}`)
+          : h('td', { class: 'n live dim' }, isCur ? '…' : '—');
+        return h(
+          'tr',
+          { 'data-i': i, class: `${isCur ? 'on' : ''} ${i === flash ? 'flash' : ''}` },
+          h('td', { class: 'n mono dim' }, String(i + 1).padStart(2, '0')),
+          h('td', {}, s.label),
+          h('td', { class: 'n dim' }, `${stepDuration(pack, i).toFixed(1)}s`),
+          scoreCell,
+        );
+      }),
+    );
+    if (!n) scoreBody.replaceChildren();
+  }
+
+  function showResult(total: number): void {
+    const rows = engine.results.map((r) =>
+      h(
+        'div',
+        { class: 'co-res-row' },
+        h('span', { class: 'mono dim' }, String(r.index + 1).padStart(2, '0')),
+        h('span', {}, r.label),
+        h('span', { class: 'co-res-bar' }, h('i', { style: `width:${r.score}%;background:${scoreColor(r.score)}` })),
+        h('span', { class: 'num', style: `color:${scoreColor(r.score)}` }, `${fmtPct(r.score)}${r.completed ? '' : '*'}`),
+      ),
+    );
+    result.replaceChildren(
+      h(
+        'div',
+        { class: 'co-res-panel frame' },
+        h('div', { class: 'label' }, 'REP COMPLETE'),
+        h('div', { class: 'co-res-total num', style: `color:${scoreColor(total)}` }, `${fmtPct(total)}`, h('span', {}, '%')),
+        ...rows,
+        engine.results.some((r) => !r.completed) ? h('div', { class: 'muted', style: 'font-size:12px' }, '* skipped or timed out') : null,
+        h(
+          'div',
+          { class: 'row', style: 'margin-top:12px' },
+          h('button', { class: 'btn primary', onclick: () => void restart() }, 'Another rep'),
+          h('a', { class: 'btn', href: '#/history' }, 'Rep log'),
+        ),
+      ),
+    );
+    result.hidden = false;
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function drawStage(): void {
+    const v = fitCanvas(overlay, aspect, prefs.mirror);
+    stage.style.aspectRatio = String(aspect);
+    const ctx = overlay.getContext('2d')!;
+    ctx.clearRect(0, 0, v.w, v.h);
+    if (mode === 'demo' || mode === 'idle') {
+      ctx.fillStyle = COLORS.paper;
+      ctx.fillRect(0, 0, v.w, v.h);
+      drawGrid(ctx, v, 24);
+    } else drawGrid(ctx, v, 48, 0.55);
+    drawRulers(ctx, v);
+    if (mode === 'idle') return;
+
+    // ghost
+    const u = lastUpdate;
+    if (prefs.ghost && engine.state !== 'done') {
+      const gi = u ? u.ghostFrame : pack.steps[0].start;
+      const ef = pack.frames[gi];
+      if (ef && ef.hands.length) {
+        const shared = sharedSides(ef.hands, lastHands);
+        const key = shared.join();
+        const ua = shared.length ? anchorOf(lastHands, aspect, 'facing', shared) : null;
+        anchor = key === anchorKey ? smoothAnchor(anchor, ua, 0.3) : ua;
+        anchorKey = key;
+        const ghost = placeGhost({ expert: ef.hands, expertAspect: packAspect(pack), expertView: pack.source.view, learner: lastHands, learnerAspect: aspect, learnerAnchor: shared.length ? anchor : null });
+        for (const gh of ghost) drawHand(ctx, gh.lm, v, { color: COLORS.expert, alpha: 0.6, width: 2.4, dash: [5, 4], fill: true, joints: true });
+        if (ghost.length === 2) dimension(ctx, v, ghost, COLORS.expert, -1);
+      }
+    }
+    // learner
+    for (const hd of lastHands) {
+      drawHand(ctx, hd.lm, v, { color: COLORS.ink, width: 1.8, alpha: 0.95 });
+      drawHandBox(ctx, hd, v, COLORS.ink2, `YOUR ${conv.word(hd.side).toUpperCase()}`);
+      if (prefs.labels) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
+    }
+    if (lastHands.length === 2) dimension(ctx, v, lastHands, COLORS.attn, 1);
+    if (engine.state === 'waiting') {
+      ctx.save();
+      ctx.font = `500 ${12 * v.dpr}px "IBM Plex Mono", monospace`;
+      ctx.fillStyle = COLORS.attn;
+      ctx.textAlign = 'center';
+      ctx.fillText(lastHands.length ? 'HOLD STILL…' : 'SHOW YOUR HANDS TO THE CAMERA', v.w / 2, v.h - 26 * v.dpr);
+      ctx.restore();
+    }
+  }
+
+  function dimension(ctx: CanvasRenderingContext2D, v: View, hands: HandObs[], color: string, side: 1 | -1): void {
+    const [a, b] = hands;
+    const pu = interWristPU(a, b, aspect);
+    const pa = px(v, a.lm[0], a.lm[1]);
+    const pb = px(v, b.lm[0], b.lm[1]);
+    const [l, r] = pa[0] < pb[0] ? [pa, pb] : [pb, pa];
+    drawDimension(ctx, v, l, r, `${side < 0 ? 'EXP ' : ''}Δ ${pu.toFixed(1)} PU`, color, 30 * side);
+  }
+
+  // expert loop inset (its own clock)
+  let insetRaf = 0;
+  const insetStart = performance.now();
+  function drawInset(): void {
+    const a = packAspect(pack);
+    const v = fitCanvas(expertCanvas, a, prefs.mirror);
+    const ctx = expertCanvas.getContext('2d')!;
+    ctx.fillStyle = COLORS.paper;
+    ctx.fillRect(0, 0, v.w, v.h);
+    drawGrid(ctx, v, 16);
+    const i = Math.min(engine.step, pack.steps.length - 1);
+    const s = pack.steps[i];
+    const len = s.end - s.start;
+    const hold = Math.round(pack.fps * 0.6);
+    const k = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (len + hold);
+    const f = pack.frames[s.start + Math.min(len - 1, k)];
+    // crop to the hands so the motion is readable
+    const box = handsBox(pack.frames.slice(s.start, s.end));
+    const view: View = { ...v };
+    const map = (hd: HandObs) => {
+      const lm = hd.lm.slice();
+      for (let j = 0; j < 21; j++) {
+        lm[j * 3] = (lm[j * 3] - box.cx) * box.zoom + 0.5;
+        lm[j * 3 + 1] = (lm[j * 3 + 1] - box.cy) * box.zoom + 0.5;
+      }
+      return { ...hd, lm };
+    };
+    if (f) for (const hd of f.hands) drawHand(ctx, map(hd).lm, view, { color: COLORS.expert, width: 1.6, fill: true });
+    const p = Math.min(1, k / Math.max(1, len - 1));
+    ctx.fillStyle = COLORS.expert;
+    ctx.fillRect(0, v.h - 3 * v.dpr, p * v.w, 3 * v.dpr);
+    expertCap.lastElementChild!.textContent = `Expert, step ${i + 1}`;
+    insetRaf = requestAnimationFrame(drawInset);
+  }
+
+  // ---------------------------------------------------------------- keyboard & lifecycle
+  const onKey = (e: KeyboardEvent) => {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey) return;
+    if (e.key === 'r' || e.key === 'R') void restart();
+    else if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') skipBtn.click();
+    else if (e.key === 'g' || e.key === 'G') toggles.ghost.querySelector('input')!.click();
+    else if (e.key === 'v' || e.key === 'V') toggles.voice.querySelector('input')!.click();
+  };
+  window.addEventListener('keydown', onKey);
+  const onResize = () => drawStage();
+  window.addEventListener('resize', onResize);
+
+  await fillPacks();
+  renderScores();
+  renderSide(true);
+  drawStage();
+  insetRaf = requestAnimationFrame(drawInset);
+
+  return () => {
+    disposed = true;
+    void endRep('leave');
+    stopAll();
+    cancelAnimationFrame(insetRaf);
+    tracker?.close();
+    tracker = null;
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('mimic:active-pack', onActive);
+  };
+}
+
+function check(label: string, initial: boolean, onChange: (v: boolean) => void): HTMLLabelElement {
+  const input = h('input', { type: 'checkbox' });
+  input.checked = initial;
+  input.addEventListener('change', () => onChange(input.checked));
+  return h('label', { class: 'check' }, input, h('span', {}, label));
+}
+
+/** Centre and zoom that frame every hand of a step inside the inset. */
+function handsBox(frames: readonly HandFrame[]): { cx: number; cy: number; zoom: number } {
+  let x0 = 1;
+  let y0 = 1;
+  let x1 = 0;
+  let y1 = 0;
+  for (const f of frames)
+    for (const hd of f.hands)
+      for (let j = 0; j < 21; j++) {
+        x0 = Math.min(x0, hd.lm[j * 3]);
+        x1 = Math.max(x1, hd.lm[j * 3]);
+        y0 = Math.min(y0, hd.lm[j * 3 + 1]);
+        y1 = Math.max(y1, hd.lm[j * 3 + 1]);
+      }
+  if (x1 <= x0) return { cx: 0.5, cy: 0.5, zoom: 1 };
+  const zoom = Math.min(3, 0.82 / Math.max(x1 - x0, y1 - y0));
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, zoom };
 }

@@ -77,3 +77,34 @@ export class HandSideStabilizer {
     return out;
   }
 }
+
+/**
+ * MediaPipe documents handedness as the subject's own hand for un-mirrored input, but
+ * builds and models have disagreed about this. For tips ("raise your LEFT hand") we infer
+ * the convention from geometry: a learner facing the camera has their right hand on the
+ * image's left (smaller raw x) most of the time.
+ */
+export class SideConvention {
+  private agree = 0;
+  private disagree = 0;
+
+  observe(hands: readonly HandObs[]): void {
+    const r = hands.find((h) => h.side === 'Right');
+    const l = hands.find((h) => h.side === 'Left');
+    if (!r || !l) return;
+    const dx = r.lm[0] - l.lm[0];
+    if (Math.abs(dx) < 0.05) return; // hands overlapping: no evidence
+    if (dx < 0) this.agree++;
+    else this.disagree++;
+  }
+
+  /** true when labels look mirrored (needs enough evidence first). */
+  get swapped(): boolean {
+    return this.disagree > this.agree * 2 && this.disagree >= 15;
+  }
+
+  word(s: Side): string {
+    const actual = this.swapped ? other(s) : s;
+    return actual === 'Left' ? 'left' : 'right';
+  }
+}

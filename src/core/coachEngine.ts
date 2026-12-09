@@ -16,6 +16,8 @@ export interface CoachConfig {
   completeProgress: number;
   /** consecutive frames at the end before completing */
   holdFrames: number;
+  /** a step only counts as performed if its match is at least this; otherwise it eventually times out */
+  minCompleteScore: number;
   /** a step cannot complete faster than this fraction of the expert's duration */
   minStepFrac: number;
   /** live score below which the learner is "off" */
@@ -35,6 +37,7 @@ export const DEFAULT_COACH: CoachConfig = {
   c50: DEFAULT_C50,
   completeProgress: 0.92,
   holdFrames: 3,
+  minCompleteScore: 30,
   minStepFrac: 0.4,
   tipScore: 55,
   tipHoldSec: 1.2,
@@ -84,6 +87,7 @@ export class CoachEngine {
   private stepStartT = 0;
   private endFrames = 0;
   private bestFull = Infinity;
+  private bestTimeout = Infinity;
   private liveCost = NaN;
   private lowSince = -1;
   private lastTipAt = -Infinity;
@@ -116,6 +120,7 @@ export class CoachEngine {
     this.stepStartT = t;
     this.endFrames = 0;
     this.bestFull = Infinity;
+    this.bestTimeout = Infinity;
     this.liveCost = NaN;
     this.lowSince = -1;
     this.ringN = 0;
@@ -136,7 +141,7 @@ export class CoachEngine {
     const result: StepResult = {
       index: this.step,
       label: s.label,
-      score: Math.round(costToScore(this.bestFull, this.cfg.c50) * 10) / 10,
+      score: Math.round(costToScore(Number.isFinite(this.bestFull) ? this.bestFull : this.bestTimeout, this.cfg.c50) * 10) / 10,
       durationSec: Math.max(0, t - this.stepStartT),
       completed,
     };
@@ -194,7 +199,7 @@ export class CoachEngine {
 
     const f = frameFeatures(frame, { aspect, view: 'facing' }, this.feat);
     const st = this.dtw.push(f);
-    const m = this.dtw.length;
+
 
     // live score: smoothed local distance to the aligned expert frame
     this.liveCost = Number.isNaN(this.liveCost) ? st.local : this.liveCost + this.cfg.liveAlpha * (st.local - this.liveCost);
@@ -208,7 +213,10 @@ export class CoachEngine {
 
     const elapsed = t - this.stepStartT;
     const expertDur = stepDuration(this.pack, this.step);
-    const atEnd = st.progress >= this.cfg.completeProgress && elapsed >= this.cfg.minStepFrac * expertDur;
+    const atEnd =
+      st.progress >= this.cfg.completeProgress &&
+      elapsed >= this.cfg.minStepFrac * expertDur &&
+      costToScore(st.fullCost, this.cfg.c50) >= this.cfg.minCompleteScore;
     if (atEnd) {
       this.endFrames++;
       if (st.fullCost < this.bestFull) this.bestFull = st.fullCost;
@@ -231,8 +239,9 @@ export class CoachEngine {
       this.finishStep(t, true, events);
       return update;
     }
+    // track the best whole-step alignment seen, so a timeout still reports how close they got
+    if (st.fullCost < this.bestTimeout) this.bestTimeout = st.fullCost;
     if (elapsed > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
-      if (!Number.isFinite(this.bestFull)) this.bestFull = Math.min(st.fullCost, this.dtw.meanCost(m - 1));
       this.finishStep(t, false, events);
       return update;
     }

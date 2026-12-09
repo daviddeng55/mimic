@@ -454,3 +454,60 @@ export function learnerFixture(kind: LearnerKind, seed = 11, extra: Partial<Rend
       return renderScript(grannyScript().keys, base);
   }
 }
+
+/**
+ * A demo learner for any pack: replays the expert's steps with random speed changes,
+ * jitter and a shifted/scaled body, resampled to `fps`.
+ */
+export function perturbFrames(
+  frames: readonly HandFrame[],
+  opts: { fps: number; aspect: number; seed?: number; noise?: number; speedJitter?: number; offset?: [number, number]; scale?: number },
+): HandFrame[] {
+  if (frames.length < 2) return [];
+  const rand = mulberry32(opts.seed ?? 3);
+  const t0 = frames[0].t;
+  const t1 = frames[frames.length - 1].t;
+  const out: HandFrame[] = [];
+  let src = t0;
+  let speed = 1;
+  let nextChange = 0;
+  const scale = opts.scale ?? 1;
+  const [ox, oy] = opts.offset ?? [0, 0];
+  const cx = 0.5;
+  const cy = 0.5;
+  const at = (t: number) => {
+    // binary search for the bracketing frames
+    let lo = 0;
+    let hi = frames.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid].t <= t) lo = mid;
+      else hi = mid;
+    }
+    return { a: frames[lo], b: frames[hi], u: frames[hi].t > frames[lo].t ? Math.min(1, Math.max(0, (t - frames[lo].t) / (frames[hi].t - frames[lo].t))) : 0 };
+  };
+  for (let k = 0; src <= t1; k++) {
+    const t = k / opts.fps;
+    if (t >= nextChange) {
+      speed = 1 + (rand() * 2 - 1) * (opts.speedJitter ?? 0.3);
+      nextChange = t + 0.6 + rand();
+    }
+    const { a, b, u } = at(src);
+    const hands: HandObs[] = [];
+    for (const ha of a.hands) {
+      const hb = b.hands.find((x) => x.side === ha.side) ?? ha;
+      const lm = ha.lm.map((v, j) => {
+        let x = v + (hb.lm[j] - v) * u;
+        const axis = j % 3;
+        if (axis === 0) x = cx + (x - cx) * scale + ox;
+        else if (axis === 1) x = cy + (x - cy) * scale + oy;
+        else x *= scale;
+        return x + (opts.noise ? gaussian(rand) * opts.noise * (axis === 2 ? 2 : 1) : 0);
+      });
+      hands.push({ side: ha.side, score: ha.score, lm });
+    }
+    out.push({ t, hands });
+    src += speed / opts.fps;
+  }
+  return out;
+}

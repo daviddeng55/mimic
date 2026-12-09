@@ -11,7 +11,7 @@ import { fillGaps, smoothFrames } from '../core/smooth';
 import type { ExpertView, HandFrame, SkillPack, Step } from '../core/types';
 import { chooseActive } from '../packs';
 import { savePack } from '../store/db';
-import { download, fmtTime, h, toast } from '../ui/dom';
+import { download, fmtTime, h, segButtons, toast } from '../ui/dom';
 import { COLORS, drawGrid, drawHand, drawHandBox, drawJointAngles, fitCanvas, MONO, tag } from '../ui/draw';
 import type { HandTracker } from '../vision/handTracker';
 
@@ -626,14 +626,4 @@ export function mount(root: HTMLElement): () => void {
     tracker?.close();
     tracker = null;
   };
-}
-
-function segButtons(values: string[], initial: string, onChange: (v: string) => void): { el: HTMLElement; set: (v: string) => void } {
-  const btns = values.map((v) =>
-    h('button', { type: 'button', 'aria-pressed': v === initial ? 'true' : 'false', onclick: () => (set(v), onChange(v)) }, v),
-  );
-  function set(v: string): void {
-    btns.forEach((b) => b.setAttribute('aria-pressed', b.textContent === v ? 'true' : 'false'));
-  }
-  return { el: h('div', { class: 'seg', role: 'group' }, ...btns), set };
 }
