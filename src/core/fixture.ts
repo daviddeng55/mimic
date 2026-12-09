@@ -43,6 +43,9 @@ export interface HandPose {
   curl: [number, number, number, number, number];
   /** 0 = fingers together, 1 = normal, 2 = wide. */
   spread: number;
+  /** anatomy: finger / thumb bone lengths relative to the model (1 = default hand) */
+  fingerScale?: number;
+  thumbScale?: number;
 }
 
 type V3 = [number, number, number];
@@ -106,14 +109,16 @@ function localHand(pose: HandPose): V3[] {
   // thumb: CMC is landmark 1, bends at CMC/MCP/IP
   const tc = pose.curl[0];
   const thumb: V3[] = [];
-  chain(THUMB_BASE, THUMB_DIR, THUMB_LENGTHS, THUMB_MAX_BEND.map((b) => b * tc), THUMB_NORMAL, thumb);
+  const ts = pose.thumbScale ?? 1;
+  const fs = pose.fingerScale ?? 1;
+  chain(THUMB_BASE, THUMB_DIR, THUMB_LENGTHS.map((l) => l * ts), THUMB_MAX_BEND.map((b) => b * tc), THUMB_NORMAL, thumb);
   pts.push(...thumb); // 1..4
   for (let f = 0; f < 4; f++) {
     const splay = FINGER_SPLAY[f] * pose.spread;
     const dir: V3 = [Math.sin(splay), Math.cos(splay), 0];
     const c = pose.curl[f + 1];
     const out: V3[] = [];
-    chain(FINGER_BASES[f], dir, FINGER_LENGTHS[f], FINGER_MAX_BEND.map((b) => b * c), normal, out);
+    chain(FINGER_BASES[f], dir, FINGER_LENGTHS[f].map((l) => l * fs), FINGER_MAX_BEND.map((b) => b * c), normal, out);
     pts.push(...out);
   }
   return pts;
@@ -276,6 +281,12 @@ export interface RenderOptions {
   tremor?: number;
   /** probability per frame of a hand dropping out */
   dropout?: number;
+  /** dropouts come in bursts of this many frames (default 1) */
+  dropoutBurst?: number;
+  /** the learner's anatomy (finger / thumb length multipliers) */
+  anatomy?: { finger?: number; thumb?: number };
+  /** mirror the whole performance (a left-hander doing the mirror image) */
+  mirror?: boolean;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -347,6 +358,8 @@ export function renderScript(keys: Keyframe[], opts: RenderOptions): RenderedSeq
   const frames: HandFrame[] = [];
   const n = Math.floor(duration * opts.fps) + 1;
   let seg = 1;
+  const burst = Math.max(1, opts.dropoutBurst ?? 1);
+  const dropLeft: Record<string, number> = { Left: 0, Right: 0 };
   for (let f = 0; f < n; f++) {
     const t = f / opts.fps;
     while (seg < ks.length - 1 && keyTimes[seg] < t) seg++;
@@ -361,9 +374,17 @@ export function renderScript(keys: Keyframe[], opts: RenderOptions): RenderedSeq
       const pa = a[key];
       const pb = b[key];
       if (!pa || !pb) continue;
-      if (opts.dropout && rand() < opts.dropout) continue;
+      if (dropLeft[side] > 0) {
+        dropLeft[side]--;
+        continue;
+      }
+      if (opts.dropout && rand() < opts.dropout / burst) {
+        dropLeft[side] = burst - 1;
+        continue;
+      }
       let pose = lerpPose(pa, pb, u);
       pose = { ...pose, x: cx + (pose.x - srcCx) * scale + ox, y: cy + (pose.y - cy) * scale + oy, size: pose.size * scale };
+      if (opts.anatomy) pose = { ...pose, fingerScale: opts.anatomy.finger, thumbScale: opts.anatomy.thumb };
       const lm = renderHand(pose, side, opts.aspect);
       const sigma = opts.noise ?? 0;
       const tremor = ks[seg].hold ? (opts.tremor ?? 0) : 0;
@@ -377,6 +398,10 @@ export function renderScript(keys: Keyframe[], opts: RenderOptions): RenderedSeq
       hands.push({ side, score: 0.95, lm });
     }
     frames.push({ t, hands });
+  }
+  if (opts.mirror) {
+    for (const f of frames)
+      f.hands = f.hands.map((hd) => ({ side: hd.side === 'Left' ? 'Right' : 'Left', score: hd.score, lm: hd.lm.map((v, j) => (j % 3 === 0 ? 1 - v : v)) }));
   }
   return { frames, keyTimes, duration };
 }
@@ -510,4 +535,31 @@ export function perturbFrames(
     src += speed / opts.fps;
   }
   return out;
+}
+
+/**
+ * A synthetic calibration: hands rise into view (moving), then hold still, open, palms to the
+ * camera, with tracking jitter. 30 fps, 4:3, facing view.
+ */
+export function calibrationFrames(seed = 5, opts: { fingers?: number; secs?: number } = {}): HandFrame[] {
+  const rand = mulberry32(seed);
+  const OPEN: HandPose['curl'] = [0.05, 0.05, 0.05, 0.05, 0.05];
+  const frames: HandFrame[] = [];
+  const secs = opts.secs ?? 5;
+  for (let k = 0; k <= secs * 30; k++) {
+    const t = k / 30;
+    const rise = smooth(Math.min(1, t / 1.2));
+    const y = 0.95 - 0.33 * rise;
+    const hands: HandObs[] = (
+      [
+        ['Right', 0.47],
+        ['Left', 0.86],
+      ] as const
+    ).map(([side, x]) => {
+      const lm = renderHand({ x, y, size: 0.15, yaw: 0, pitch: 0.05, roll: side === 'Right' ? 0.08 : -0.08, curl: OPEN, spread: 1.1, fingerScale: opts.fingers ?? 1.08 }, side, 4 / 3);
+      return { side, score: 0.96, lm: lm.map((v, j) => v + gaussian(rand) * (j % 3 === 2 ? 0.003 : 0.0015)) };
+    });
+    frames.push({ t, hands });
+  }
+  return frames;
 }

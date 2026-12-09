@@ -128,6 +128,17 @@ export class CoachEngine {
     return this.pack.steps.length;
   }
 
+  /** Smoothed local cost (NaN when nothing is being matched). */
+  get liveCostValue(): number {
+    return this.liveCost;
+  }
+
+  /** Best score the current step would get if it ended now (0 before any match). */
+  get currentBestScore(): number {
+    const c = Math.min(this.bestFull, this.bestTimeout);
+    return Number.isFinite(c) ? costToScore(c, this.cfg.c50) : 0;
+  }
+
   private beginStep(i: number, t: number): void {
     this.step = i;
     this.stepStartT = t;

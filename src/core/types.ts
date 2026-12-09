@@ -78,7 +78,22 @@ export interface Rep {
   total: number;
   completed: boolean;
   steps: StepResult[];
-  /** Learner landmarks, downsampled. */
-  frames: HandFrame[];
-  source: 'camera' | 'demo';
+  /** Learner landmarks, downsampled. `s` = step index, `e` = expert frame the learner was aligned to (for replay). */
+  frames: RepFrame[];
+  source: 'camera' | 'demo' | 'phone' | 'sample';
+  learnerId?: string;
+  learnerName?: string;
+  /** which way round the learner performed: as recorded, or the mirror image */
+  handed?: 'right' | 'left';
+  /** generated sample data (not a real person) */
+  sample?: boolean;
+}
+
+export interface RepFrame extends HandFrame {
+  /** step index */
+  s?: number;
+  /** expert frame index (absolute, in the pack the learner was coached against) */
+  e?: number;
+  /** measured bend angle (degrees) for angle steps */
+  a?: number;
 }

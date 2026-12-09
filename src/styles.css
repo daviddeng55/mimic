@@ -1421,3 +1421,125 @@ table.spec {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------ v2: chips, calibration */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  border: 1px solid var(--line-2);
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+}
+
+.chip.ok {
+  color: var(--good);
+  border-color: rgba(127, 224, 166, 0.4);
+}
+
+.chip.ok::before {
+  background: currentColor;
+}
+
+.chip.warn {
+  color: var(--attn);
+  border-color: rgba(255, 193, 94, 0.4);
+}
+
+.co-hands {
+  gap: 8px;
+}
+
+.cal-panel {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: min(330px, calc(100% - 28px));
+  background: rgba(9, 30, 52, 0.94);
+  z-index: 3;
+  font-size: 13px;
+}
+
+.cal-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.cal-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-2);
+}
+
+.cal-list li i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--ink-3);
+  position: relative;
+}
+
+.cal-list li[data-state='ok'] {
+  color: var(--ink);
+}
+
+.cal-list li[data-state='ok'] i {
+  border-color: var(--good);
+  background: var(--good);
+}
+
+.cal-list li[data-state='bad'] i {
+  border-color: var(--attn);
+}
+
+.cal-list li[data-state='bad'] i::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: var(--attn);
+}
+
+.cal-list li[data-state='na'] {
+  color: var(--ink-4);
+}
+
+.cal-msg {
+  margin-top: 8px;
+  font: 500 12px var(--mono);
+  color: var(--attn);
+  min-height: 1.4em;
+}
+
+.cal-table td {
+  padding: 5px 4px;
+  font-size: 12.5px;
+}
+
+.cal-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.cal-note.warn {
+  color: var(--attn);
+}
+
+.cal-panel .row {
+  margin-top: 12px;
+}

@@ -150,8 +150,8 @@ the first minute obvious to a newcomer.
 
 ## v2 milestones
 
-- [ ] **V0 Plan** — branch, this checklist
-- [ ] **V1 Tracking quality** — confidence/teleport gating, occlusion states, auto handedness, bone retargeting, calibration step, invariance tests (T1–T5)
+- [x] **V0 Plan** — branch, this checklist
+- [x] **V1 Tracking quality** — confidence/teleport gating, occlusion states, auto handedness, bone retargeting, calibration step, invariance tests (T1–T5)
 - [ ] **V2 Rod bending skill** — line/bend detector, angle steps in packs + engine, protractor overlay, synthetic rod scenes, demo, tests (A1–A2)
 - [ ] **V3 Skill pack editor** — editor sheet, timeline drag, tolerances, tips, pack format v2, tests (E1)
 - [ ] **V4 Phone camera** — HTTPS LAN serve, PWA, QR pairing, WebRTC, signalling plugin, tests (P1)

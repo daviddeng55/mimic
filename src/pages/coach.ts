@@ -3,22 +3,27 @@
  * Webcam (or a synthetic demo learner) → MediaPipe Hands → 1€ filter → CoachEngine
  * (streaming DTW per step) → ghost hands, match %, spoken tips, rep log.
  */
-import { CoachEngine, type CoachEvent, type CoachUpdate } from '../core/coachEngine';
-import { learnerFixture, perturbFrames } from '../core/fixture';
+import type { Calibration } from '../core/calibration';
+import type { CoachEvent, CoachUpdate } from '../core/coachEngine';
+import { calibrationFrames, learnerFixture, perturbFrames } from '../core/fixture';
 import { anchorOf, placeGhost, sharedSides, smoothAnchor, type Anchor } from '../core/ghost';
-import { HandSideStabilizer, SideConvention } from '../core/handAssign';
-import { OneEuro } from '../core/oneEuro';
-import { mirrorFrames, mirrorPack, packAspect, stepDuration } from '../core/skillpack';
-import type { HandFrame, HandObs, Rep, Side, SkillPack } from '../core/types';
+import { SideConvention } from '../core/handAssign';
+import { HandedCoach, type Handedness } from '../core/handedCoach';
+import { retargetPack } from '../core/retarget';
+import { mirrorFrames, packAspect, stepDuration } from '../core/skillpack';
+import { HandTracking, type TrackResult } from '../core/tracking';
+import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive } from '../packs';
-import { ConsentError, getPrefs, hasConsent, saveRep, setConsent, setPrefs, type Prefs } from '../store/db';
+import { ConsentError, currentLearner, getPrefs, hasConsent, saveRep, setCalibration, setConsent, setPrefs, type Learner, type Prefs } from '../store/db';
+import { CalibrationPanel } from '../ui/calibrationPanel';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
 
 type Mode = 'idle' | 'starting' | 'camera' | 'demo';
-type DemoKind = 'good' | 'sloppy' | 'wrong';
+type DemoKind = 'good' | 'sloppy' | 'wrong' | 'lefty';
+const DEMO_KINDS: DemoKind[] = ['good', 'sloppy', 'wrong', 'lefty'];
 
 const REC_FPS = 15;
 /** landmark recording stops after this long (scores continue); keeps a rep under ~2 MB */
@@ -26,17 +31,27 @@ const REC_MAX_SEC = 180;
 
 export async function mount(root: HTMLElement): Promise<() => void> {
   let prefs: Prefs = getPrefs();
-  /** the selected pack as stored; `pack` is what we coach against (mirrored for left-handers) */
+  /** the selected pack as stored; the engine coaches against it (retargeted to the learner, mirrored for left-handers) */
   let base: SkillPack = await activePack();
-  let pack: SkillPack = prefs.leftHanded ? mirrorPack(base) : base;
-  let engine = new CoachEngine(pack);
+  let learner: Learner = await currentLearner();
+  const conv = new SideConvention();
+  if (learner.calibration) conv.preset(learner.calibration.swapped);
+  let engine = makeEngine();
+  /** what the learner is coached against right now (follows the handedness decision) */
+  const P = (): SkillPack => engine.pack;
+  function makeEngine(): HandedCoach {
+    const e = new HandedCoach(base, { handedness: prefs.handedness, prepare: (p) => retargetPack(p, learner.calibration?.bones) });
+    e.tipCtx = { sideWord: (s) => conv.word(s) };
+    return e;
+  }
   let mode: Mode = 'idle';
   let demoKind: DemoKind = 'good';
   let aspect = 4 / 3;
   let disposed = false;
 
-  // camera
+  // camera (local, or a phone streaming over WebRTC)
   let stream: MediaStream | null = null;
+  let phoneStream: MediaStream | null = null;
   let tracker: HandTracker | null = null;
   let vfcHandle = 0;
   let rafHandle = 0;
@@ -49,13 +64,17 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let clock0 = performance.now();
   let lastUpdate: CoachUpdate | null = null;
   let lastHands: HandObs[] = [];
+  let lastTrack: TrackResult | null = null;
   let anchor: Anchor | null = null;
   let anchorKey = '';
-  const filters: Record<Side, OneEuro> = { Left: new OneEuro(63), Right: new OneEuro(63) };
-  const stab = new HandSideStabilizer();
-  const conv = new SideConvention();
-  engine.tipCtx = { sideWord: (s) => conv.word(s) };
-  let repFrames: HandFrame[] = [];
+  const tracking = new HandTracking();
+  // calibration
+  let calPanel: CalibrationPanel | null = null;
+  const lumaCanvas = document.createElement('canvas');
+  lumaCanvas.width = 32;
+  lumaCanvas.height = 24;
+  let lastLuma: number | undefined;
+  let repFrames: RepFrame[] = [];
   let lastRecT = -Infinity;
   let repSaved = false;
   // perf
@@ -80,19 +99,24 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     demoSeg2.set(v);
     if (mode === 'demo') void restart();
   };
-  const demoSeg = segButtons(['good', 'sloppy', 'wrong'], 'good', onDemoKind);
-  const demoSeg2 = segButtons(['good', 'sloppy', 'wrong'], 'good', onDemoKind);
+  const demoSeg = segButtons(DEMO_KINDS, 'good', onDemoKind);
+  const demoSeg2 = segButtons(DEMO_KINDS, 'good', onDemoKind);
   const demoRow = h('span', { class: 'row co-demorow', hidden: true }, h('span', { class: 'label' }, 'Demo learner'), demoSeg2.el);
   const camBtn = h('button', { class: 'btn primary' }, 'Start camera');
   const demoBtn = h('button', { class: 'btn' }, 'Run demo learner');
+  const calBtn = h('button', { class: 'btn', title: 'Measure your hands and camera (3 s)' }, 'Calibrate');
+  const calDemoBtn = h('button', { class: 'btn small', title: 'Calibrate with synthetic hands (no camera)' }, 'Demo calibration');
+  const calChip = h('span', { class: 'chip' }, '');
+  const calBtn2 = h('button', { class: 'btn small', title: 'Measure your hands and camera (3 s)' }, 'Calibrate');
   const startMsg = h('div', { class: 'dim', style: 'font-size:12px;max-width:44ch' }, 'Camera frames are processed on this device and never uploaded.');
   const empty = h(
     'div',
     { class: 'stage-empty co-empty' },
     h('div', { class: 'label' }, 'APPARATUS READY'),
     h('div', { class: 'co-empty-title' }, 'Hold both hands in view, then follow the cyan ghost.'),
-    h('div', { class: 'row', style: 'justify-content:center' }, camBtn),
+    h('div', { class: 'row', style: 'justify-content:center' }, camBtn, calBtn),
     h('div', { class: 'row', style: 'justify-content:center' }, demoBtn, demoSeg.el),
+    h('div', { class: 'row', style: 'justify-content:center' }, calDemoBtn),
     startMsg,
   );
   const result = h('div', { class: 'co-result', hidden: true });
@@ -112,17 +136,21 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       prefs = setPrefs({ mirror: v });
       video.classList.toggle('mirrored', v);
     }),
-    lefty: check('Left-handed', prefs.leftHanded, (v) => {
-      prefs = setPrefs({ leftHanded: v });
-      void endRep().then(() => {
-        pack = v ? mirrorPack(base) : base;
-        newEngine();
-        if (mode === 'demo') startDemo();
-        toast(v ? 'Coaching the mirror image of the expert (left-handed).' : 'Coaching the expert as recorded.');
-      });
-    }),
   };
-  toggles.lefty.title = 'Match against the mirror image of the expert — a left-handed square knot is still a square knot.';
+  const handSeg = segButtons(['auto', 'right', 'left'], prefs.handedness, (v) => {
+    prefs = setPrefs({ handedness: v as Handedness });
+    void endRep().then(() => {
+      newEngine();
+      if (mode === 'demo') startDemo();
+      toast(v === 'auto' ? 'Handedness: detected from your first step.' : v === 'left' ? 'Coaching the mirror image of the expert (left-handed).' : 'Coaching the expert as recorded.');
+    });
+  });
+  const handField = h(
+    'span',
+    { class: 'row co-hands', title: 'Auto compares you with the expert and with its mirror image during step 1 and keeps the better fit. A left-handed square knot is still a square knot.' },
+    h('span', { class: 'label' }, 'Hands'),
+    handSeg.el,
+  );
   if (!speechAvailable()) (toggles.voice.querySelector('input') as HTMLInputElement).disabled = true;
   const consent = check('Save my reps on this device (hand landmarks + scores, IndexedDB). Off = nothing is stored.', hasConsent(), (v) => {
     setConsent(v);
@@ -159,7 +187,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         { class: 'stack' },
         stage,
         tipBar,
-        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, demoRow, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror, toggles.lefty),
+        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, demoRow, h('span', { style: 'flex:1' }), calChip, calBtn2),
+        h('div', { class: 'row co-controls' }, handField, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror),
         h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start' }, consent, legend),
       ),
       h(
@@ -199,7 +228,6 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     if (next.id === base.id) return;
     await endRep();
     base = next;
-    pack = prefs.leftHanded ? mirrorPack(base) : base;
     newEngine();
     await fillPacks();
     if (mode === 'demo') startDemo();
@@ -207,9 +235,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   window.addEventListener('mimic:active-pack', onActive);
 
   function newEngine(): void {
-    engine = new CoachEngine(pack);
-    engine.tipCtx = { sideWord: (s) => conv.word(s) };
+    engine = makeEngine();
     resetRepState();
+  }
+
+  function renderCalChip(): void {
+    const c = learner.calibration;
+    calChip.textContent = c ? `CALIBRATED · ${learner.name.toUpperCase()}` : 'NOT CALIBRATED';
+    calChip.classList.toggle('ok', !!c);
+    calChip.title = c ? `Calibrated ${new Date(c.at).toLocaleString()}: the expert is retargeted to your hand proportions.` : 'Calibrate to score your pose rather than your anatomy.';
   }
 
   function resetRepState(): void {
@@ -281,20 +315,112 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const det = performance.now() - now;
       if (warm > 3) detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
       const t = (now - clock0) / 1000;
-      process(smooth(stab.assign(raw), t), t, now);
+      if (calPanel && warm % 5 === 0) lastLuma = sampleLuma();
+      process(tracking.process(raw, t, aspect), t, now);
     }
     scheduleCamera();
   }
+
+  /** Mean luma (0..255) of the camera image, from a 32×24 thumbnail. */
+  function sampleLuma(): number | undefined {
+    try {
+      const c = lumaCanvas.getContext('2d', { willReadFrequently: true })!;
+      c.drawImage(video, 0, 0, 32, 24);
+      const d = c.getImageData(0, 0, 32, 24).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      return sum / (d.length / 4);
+    } catch {
+      return undefined;
+    }
+  }
+
+  // ---------------------------------------------------------------- calibration
+  function openCalibration(source: 'camera' | 'demo'): void {
+    calPanel?.el.remove();
+    calPanel = new CalibrationPanel({
+      pack: base,
+      source,
+      onCancel: () => closeCalibration(),
+      onUse: (c) => void useCalibration(c),
+    });
+    stage.append(calPanel.el);
+    result.hidden = true;
+    lastLuma = undefined;
+  }
+
+  function closeCalibration(): void {
+    calPanel?.el.remove();
+    calPanel = null;
+    if (mode === 'demo' && demoCal) {
+      demoCal = false;
+      stopAll();
+      empty.hidden = false;
+      hudL.textContent = 'IDLE';
+    }
+    engine.reset();
+    resetRepState();
+    drawStage();
+  }
+
+  async function useCalibration(c: Calibration): Promise<void> {
+    const where = await setCalibration(learner, c);
+    learner = { ...learner, calibration: c };
+    conv.preset(c.swapped);
+    newEngine();
+    renderCalChip();
+    toast(where === 'saved' ? 'Calibration saved to your profile.' : 'Calibration kept for this session (tick the consent box to remember it).');
+    closeCalibration();
+  }
+
+  async function startCalibration(): Promise<void> {
+    await endRep();
+    if (mode === 'camera') openCalibration('camera');
+    else {
+      await startCamera();
+      if ((mode as Mode) === 'camera') openCalibration('camera');
+    }
+  }
+  calBtn.addEventListener('click', () => void startCalibration());
+  calBtn2.addEventListener('click', () => void startCalibration());
+
+  let demoCal = false;
+  calDemoBtn.addEventListener('click', () => {
+    stopAll();
+    demoCal = true;
+    demoFrames = calibrationFrames(1 + Math.floor(Math.random() * 1000));
+    aspect = 4 / 3;
+    demoIdx = 0;
+    mode = 'demo';
+    empty.hidden = true;
+    video.hidden = true;
+    beginSession();
+    openCalibration('demo');
+    demoStart = performance.now();
+    const tick = () => {
+      if (mode !== 'demo' || !demoCal) return;
+      const now = performance.now();
+      const el = (now - demoStart) / 1000;
+      while (demoIdx < demoFrames.length && demoFrames[demoIdx].t <= el) {
+        const f = demoFrames[demoIdx++];
+        process(tracking.process(f.hands, f.t, aspect), f.t, now);
+      }
+      if (demoIdx < demoFrames.length) rafHandle = requestAnimationFrame(tick);
+    };
+    rafHandle = requestAnimationFrame(tick);
+  });
 
   // ---------------------------------------------------------------- demo
   demoBtn.addEventListener('click', () => startDemo());
   function makeDemo(): { frames: HandFrame[]; aspect: number } {
     const seed = 1 + Math.floor(Math.random() * 1000);
+    const lefty = demoKind === 'lefty';
     if (base.source.synthetic && base.id.startsWith('demo-')) {
       // a bit larger than the expert so the demo reads like someone close to a laptop camera
-      const frames = learnerFixture(demoKind, seed, { scale: 1.45 }).frames;
-      return { frames: prefs.leftHanded ? mirrorFrames(frames) : frames, aspect: 4 / 3 };
+      const frames = learnerFixture(lefty ? 'good' : (demoKind as Exclude<DemoKind, 'lefty'>), seed, { scale: 1.45, mirror: lefty }).frames;
+      return { frames, aspect: 4 / 3 };
     }
+    const pack = base;
     const a = packAspect(pack);
     const first = pack.steps[0].start;
     const last = pack.steps[pack.steps.length - 1].end;
@@ -313,11 +439,14 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       offset: [0.04, 0.03],
       scale: 0.9,
     });
-    return { frames, aspect: a };
+    return { frames: lefty ? mirrorFrames(frames) : frames, aspect: a };
   }
 
   function startDemo(): void {
     stopAll();
+    demoCal = false;
+    calPanel?.el.remove();
+    calPanel = null;
     const d = makeDemo();
     demoFrames = d.frames;
     aspect = d.aspect;
@@ -334,14 +463,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const el = (now - demoStart) / 1000;
       let pushed = false;
       while (demoIdx < demoFrames.length && demoFrames[demoIdx].t <= el) {
-        // the demo goes through the same filtering as the camera
-        process(smooth(demoFrames[demoIdx].hands, demoFrames[demoIdx].t), demoFrames[demoIdx].t, now);
+        // the demo goes through the same tracking clean-up as the camera
+        const f = demoFrames[demoIdx];
+        process(tracking.process(f.hands, f.t, aspect), f.t, now);
         demoIdx++;
         pushed = true;
       }
       if (!pushed && demoIdx >= demoFrames.length && engine.state !== 'done' && demoFrames.length) {
         // learner holds the final pose until the engine finishes or times out
-        process(demoFrames[demoFrames.length - 1].hands, el, now);
+        process(tracking.process(demoFrames[demoFrames.length - 1].hands, el, aspect), el, now);
       }
       rafHandle = requestAnimationFrame(tick);
     };
@@ -351,9 +481,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // ---------------------------------------------------------------- session
   function beginSession(): void {
     clock0 = performance.now();
-    stab.reset();
-    filters.Left.reset();
-    filters.Right.reset();
+    tracking.reset();
+    lastTrack = null;
     anchor = null;
     lastFrameAt = 0;
     fps = 0;
@@ -379,6 +508,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   stopBtn.addEventListener('click', async () => {
     await endRep();
+    calPanel?.el.remove();
+    calPanel = null;
+    demoCal = false;
     stopAll();
     empty.hidden = false;
     result.hidden = true;
@@ -416,13 +548,16 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const rep: Rep = {
       skillId: base.id,
       skillName: base.name,
+      learnerId: learner.id,
+      learnerName: learner.name,
+      handed: engine.handed ?? undefined,
       createdAt: new Date().toISOString(),
       durationSec: Math.round((engine.lastT - engine.repStartT) * 10) / 10,
       total: engine.total(),
       completed,
       steps: engine.results.map((r) => ({ ...r, durationSec: Math.round(r.durationSec * 100) / 100 })),
       frames: repFrames,
-      source: mode === 'demo' ? 'demo' : 'camera',
+      source: mode === 'demo' ? 'demo' : phoneStream ? 'phone' : 'camera',
     };
     try {
       const id = await saveRep(rep);
@@ -433,23 +568,21 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   // ---------------------------------------------------------------- per frame
-  /** 1€-filters each hand; a hand that disappears restarts its filter. */
-  function smooth(hands: HandObs[], t: number): HandObs[] {
-    const out = hands.map((hd) => {
-      const lm = hd.lm.slice();
-      filters[hd.side].filter(lm, t);
-      return { ...hd, lm };
-    });
-    for (const s of ['Left', 'Right'] as const) if (!out.some((x) => x.side === s)) filters[s].reset();
-    return out;
-  }
-
-  function process(hands: HandObs[], t: number, now: number): void {
+  function process(tr: TrackResult, t: number, now: number): void {
+    const hands = tr.hands;
+    lastTrack = tr;
     if (lastFrameAt && ++warm > 3) {
       const inst = 1000 / Math.max(1, now - lastFrameAt);
       fps = fps ? fps * 0.9 + inst * 0.1 : inst;
     }
     lastFrameAt = now;
+    if (calPanel) {
+      calPanel.push(hands, t, aspect, mode === 'camera' ? lastLuma : undefined);
+      lastHands = hands;
+      renderSide(false);
+      drawStage();
+      return;
+    }
     conv.observe(hands);
     const m0 = performance.now();
     const u = engine.push({ t, hands }, aspect);
@@ -457,7 +590,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     matchMs = matchMs ? matchMs * 0.9 + m * 0.1 : m;
     if (engine.state === 'active' && t - lastRecT >= 1 / REC_FPS - 1e-3 && t - engine.repStartT <= REC_MAX_SEC) {
       lastRecT = t;
-      repFrames.push({ t: Math.round((t - engine.repStartT) * 1000) / 1000, hands: hands.map((x) => ({ side: x.side, score: Math.round(x.score * 100) / 100, lm: x.lm.map((v) => Math.round(v * 1e4) / 1e4) })) });
+      const st = P().steps[Math.min(u.step, P().steps.length - 1)];
+      repFrames.push({
+        t: Math.round((t - engine.repStartT) * 1000) / 1000,
+        hands: hands.map((x) => ({ side: x.side, score: Math.round(x.score * 100) / 100, lm: x.lm.map((v) => Math.round(v * 1e4) / 1e4) })),
+        s: u.step,
+        e: Math.min(st.end - 1, st.start + u.stepFrame),
+      });
     }
     lastUpdate = u;
     lastHands = hands;
@@ -502,6 +641,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const now = performance.now();
     if (!force && now - lastSideRender < 90) return;
     lastSideRender = now;
+    const pack = P();
     const n = engine.stepCount;
     const done = engine.state === 'done';
     const i = Math.min(engine.step, n - 1);
@@ -524,11 +664,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     }
     totalEl.textContent = engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—';
     const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
-    hudL.innerHTML = `${mode === 'camera' ? '<span class="on">● CAM</span>' : mode === 'demo' ? `<span class="on">● DEMO</span> ${demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
-    hudR.textContent = `HANDS ${lastHands.length}/2${conv.swapped ? ' · L/R SWAPPED' : ''}`;
+    hudL.innerHTML = `${mode === 'camera' ? `<span class="on">● ${phoneStream ? 'PHONE' : 'CAM'}</span>${calPanel ? ' CALIBRATION' : ''}` : mode === 'demo' ? `<span class="on">● DEMO</span> ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
+    const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
+    hudR.textContent = `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`;
   }
 
   function renderScores(flash = -1): void {
+    const pack = P();
     const n = pack.steps.length;
     scoreBody.replaceChildren(
       ...pack.steps.map((s, i) => {
@@ -606,7 +748,14 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     );
     if (mode === 'idle') return;
 
+    if (calPanel) {
+      for (const hd of lastHands) drawHand(ctx, hd.lm, v, { color: COLORS.ink, width: 1.8, alpha: 0.95 });
+      calPanel.draw(ctx, v);
+      return;
+    }
+
     // ghost
+    const pack = P();
     const u = lastUpdate;
     if (prefs.ghost && engine.state !== 'done') {
       const gi = u ? u.ghostFrame : pack.steps[0].start;
@@ -629,6 +778,18 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       if (prefs.labels) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
     }
     if (lastHands.length === 2) dimension(ctx, v, lastHands, COLORS.attn, 1);
+    // hands that dropped out: a fading outline where they were last seen (not scored while lost)
+    if (lastTrack) {
+      for (const side of ['Left', 'Right'] as const) {
+        const st = lastTrack.status[side];
+        const last = lastTrack.last[side];
+        if ((st !== 'held' && st !== 'lost') || !last) continue;
+        const gap = Math.max(0, engine.lastT - last.t);
+        const alpha = st === 'held' ? 0.55 : Math.max(0.12, 0.5 * (1 - gap / tracking.opts.lostSec));
+        drawHand(ctx, last.hand.lm, v, { color: COLORS.attn, width: 1.2, alpha, dash: [3, 4], joints: false });
+        drawHandBox(ctx, last.hand, v, COLORS.attn, st === 'held' ? `${conv.word(side).toUpperCase()} · HELD` : `${conv.word(side).toUpperCase()} · LOST ${gap.toFixed(1)} S`);
+      }
+    }
     if (engine.state === 'waiting') {
       ctx.save();
       ctx.font = `500 ${12 * v.dpr}px "IBM Plex Mono", monospace`;
@@ -655,10 +816,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const insetStart = performance.now();
   function drawInset(): void {
     insetRaf = requestAnimationFrame(drawInset);
+    const pack = P();
     const i0 = Math.min(engine.step, pack.steps.length - 1);
     const s0 = pack.steps[i0];
     const k0 = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (s0.end - s0.start + Math.round(pack.fps * 0.6));
-    const key = `${pack.id}:${i0}:${k0}:${prefs.mirror}:${expertCanvas.clientWidth}`;
+    const key = `${pack.id}:${engine.handed}:${i0}:${k0}:${prefs.mirror}:${expertCanvas.clientWidth}`;
     if (key === insetKey) return; // content only changes at the pack's frame rate
     insetKey = key;
     const a = packAspect(pack);
@@ -712,6 +874,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   window.addEventListener('resize', onResize);
 
   await fillPacks();
+  renderCalChip();
   renderScores();
   renderSide(true);
   drawStage();

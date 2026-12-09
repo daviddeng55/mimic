@@ -98,6 +98,17 @@ export class SideConvention {
     else this.disagree++;
   }
 
+  /** Seeds the convention from a calibration (still overridable by strong evidence). */
+  preset(swapped: boolean): void {
+    this.agree = swapped ? 0 : 30;
+    this.disagree = swapped ? 30 : 0;
+  }
+
+  reset(): void {
+    this.agree = 0;
+    this.disagree = 0;
+  }
+
   /** true when labels look mirrored (needs enough evidence first). */
   get swapped(): boolean {
     return this.disagree > this.agree * 2 && this.disagree >= 15;
