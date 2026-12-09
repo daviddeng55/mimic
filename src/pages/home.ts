@@ -74,8 +74,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           h('td', { class: 'n mono dim' }, String(i + 1).padStart(2, '0')),
           h('td', {}, h('div', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px' }, isDemo ? (hasAngleSteps(p) ? 'built-in · object angle (rod detector)' : 'built-in · synthetic landmarks') : p.source.fileName)),
           h('td', { class: 'n' }, String(p.steps.length)),
-          h('td', { class: 'n' }, fmtTime(p.source.durationSec)),
-          h('td', { class: 'n' }, String(p.frames.length)),
+          h('td', { class: 'n' }, p.frames.length ? fmtTime(p.source.durationSec) : '—'),
+          h('td', { class: 'n' }, p.frames.length ? String(p.frames.length) : '—'),
           h('td', { class: 'mono dim', style: 'font-size:11px' }, hasAngleSteps(p) ? 'ANGLE' : p.source.view.toUpperCase()),
           h(
             'td',
@@ -87,6 +87,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
                 ? h('span', { class: 'label', style: 'color:var(--expert)' }, 'Active')
                 : h('button', { class: 'btn small', onclick: () => (chooseActive(p.id), void render()) }, 'Use'),
               h('a', { class: 'btn small', href: '#/coach', onclick: () => chooseActive(p.id) }, 'Coach'),
+              h('a', { class: 'btn small', href: `#/edit?id=${encodeURIComponent(p.id)}` }, 'Edit'),
               h('button', { class: 'btn small', onclick: () => download(`${slug(p.name)}.mimic.json`, JSON.stringify(p)) }, 'Export'),
               isDemo
                 ? null

@@ -20,6 +20,8 @@ export function mount(root: HTMLElement): () => void {
   const state = h('div', { class: 'ph-state' }, 'Ready');
   const stepEl = h('div', { class: 'ph-step' }, '');
   const liveEl = h('div', { class: 'ph-live num' }, '');
+  const overlay = h('div', { class: 'ph-overlay idle' }, stepEl, liveEl);
+  const placeholder = h('div', { class: 'ph-placeholder label' }, 'CAMERA OFF');
   const startBtn = h('button', { class: 'btn primary ph-big' }, 'Start camera');
   const flipBtn = h('button', { class: 'btn', disabled: true }, 'Switch camera');
   const msg = h('p', { class: 'ph-msg' }, 'Prop the phone up facing your hands, about an arm’s length away, then start the camera.');
@@ -28,8 +30,8 @@ export function mount(root: HTMLElement): () => void {
     h(
       'div',
       { class: 'ph' },
-      h('header', { class: 'ph-head' }, h('span', { class: 'brand-name' }, 'MIMIC'), h('span', { class: 'label' }, 'PHONE CAMERA'), h('span', { class: 'mono dim' }, room ? `ROOM ${room.slice(0, 4).toUpperCase()}…` : '')),
-      h('div', { class: 'ph-stage' }, video, h('div', { class: 'ph-overlay' }, stepEl, liveEl)),
+      h('header', { class: 'ph-head' }, h('span', { class: 'ph-brand' }, 'MIMIC'), h('span', { class: 'label' }, 'PHONE CAMERA'), h('span', { class: 'mono dim' }, room ? `ROOM ${room.slice(0, 4).toUpperCase()}…` : '')),
+      h('div', { class: 'ph-stage' }, video, placeholder, overlay),
       state,
       h('div', { class: 'row ph-row' }, startBtn, flipBtn),
       msg,
@@ -65,9 +67,11 @@ export function mount(root: HTMLElement): () => void {
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     video.srcObject = null;
+    placeholder.hidden = false;
     void wake?.release().catch(() => undefined);
     wake = null;
     flipBtn.disabled = true;
+    overlay.classList.add('idle');
     stepEl.textContent = '';
     liveEl.textContent = '';
     startBtn.hidden = !canRetry;
@@ -87,6 +91,7 @@ export function mount(root: HTMLElement): () => void {
       endSession('The laptop ended the session and the camera is off. To start again, tap “Use phone camera” on the laptop and scan the new code.', false);
       return;
     }
+    overlay.classList.remove('idle');
     stepEl.textContent = s.step ?? '';
     liveEl.textContent = s.live !== undefined && Number.isFinite(s.live) ? `${Math.round(s.live)}%` : '';
     liveEl.style.color = s.live === undefined ? '' : s.live >= 75 ? 'var(--good)' : s.live >= 50 ? 'var(--attn)' : 'var(--bad)';
@@ -110,6 +115,7 @@ export function mount(root: HTMLElement): () => void {
     try {
       stream = await getCam(facing);
       video.srcObject = stream;
+      placeholder.hidden = true;
       video.classList.toggle('mirrored', facing === 'user');
       await video.play().catch(() => undefined);
       flipBtn.disabled = false;

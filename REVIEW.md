@@ -74,3 +74,16 @@ phone fixes with two pages streaming over real WebRTC (Chrome fake camera).
 | R1.8 | L | Editor | "Merge ↓" was enabled next to angle steps, where merging is undefined, and silently did nothing. | Disabled unless both steps are pose steps. |
 | R1.9 | L | Onboarding | A left-handed newcomer who chose "Watch the demo" got the right-handed demo learner coached in mirror image (low scores on first contact). | The demo learner follows the chosen hand. |
 | R1.10 | L | Rep log | The current learner appeared as "You" in the learner filter even after they entered a name. | Uses the learner's stored name. |
+
+## R2 — UX
+
+| # | Sev | Area | Issue | Fix |
+|---|-----|------|-------|-----|
+| R2.1 | M | Phone | On a laptop with Wi-Fi **and** a VPN/Ethernet interface the QR code could point at an address the phone can't reach, with no way to change it. | The QR panel lists every LAN address in an ADDRESS picker ("pick the one on your Wi-Fi") and redraws the code on change. |
+| R2.2 | M | Layout | With the sixth tab, the top bar's pack readout wrapped into five lines between 1000 and 1260 px. | The readout hides below 1260 px (the title block at the bottom of the sheet still names the skill). |
+| R2.3 | M | Instructor | At ≤ 1200 px the fail-rate chart and learner table sat side by side: learner names wrapped ("Ana / R.") and the most-failed label truncated to "T..". | They stack below 1200 px; learner names never wrap; the step label truncates but the MOST FAILED tag never does. |
+| R2.4 | M | Editor | Built-in packs opened read-only, but the fields looked editable and nothing said what to do. | Disabled fields look disabled; on a built-in, **Duplicate** becomes the primary button (tooltip: "make an editable copy") and Save is hidden. |
+| R2.5 | L | Editor | Angle-only packs (the rod) showed a dead Play button; the tolerance text for a 0° target read "within −4°–4°". | Play is hidden when there is no expert motion; the range is clamped at 0°. |
+| R2.6 | L | Phone | The phone page lost its MIMIC header below 640 px (it shared the laptop's hide rule); before streaming, an empty status bar and a blank box showed. | Own header class; the status bar appears only once the laptop sends a status; the stage says CAMERA OFF until the camera runs. |
+| R2.7 | L | Index | Angle-only packs showed "0:00.0 · 0 frames"; there was no way from the pack list to the editor. | "—" for packs without expert motion; an **Edit** button per pack. |
+| R2.8 | L | Demo | DEMO.md said to pick the *sloppy* learner to show a tip, but sloppy scores 83 and never triggers one. | Script now uses *wrong* (tips within ~5 s, measured: "Bring your hands closer together."). |

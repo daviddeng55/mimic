@@ -158,6 +158,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     saveBtn.disabled = readOnly || !d || validateSteps(p).length > 0;
     for (const el of [nameIn, descIn, addAngleBtn]) (el as HTMLInputElement).disabled = readOnly;
     coachBtn.toggleAttribute('hidden', d);
+    // built-ins can't be changed: make the way forward the obvious button
+    dupBtn.className = `btn ${readOnly ? 'primary' : ''}`;
+    dupBtn.title = readOnly ? 'Built-in packs are read-only: make an editable copy' : 'Make a copy of this pack';
+    saveBtn.hidden = readOnly;
   }
 
   function renderIssues(): void {
@@ -266,7 +270,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           num('Tolerance ±', a.tol, 0.5, 45, 0.5, 'deg', (x) => ((a.tol = x), refresh())),
           num('Hold', a.holdSec, 0, 30, 0.1, 's', (x) => ((a.holdSec = x), refresh())),
         ),
-        h('p', { class: 'dim ed-explain' }, `Passes when the measured bend stays within ${a.target - a.tol}°–${a.target + a.tol}° for ${a.holdSec} s. Score: 100 on target, 75 at the edge of the tolerance.`),
+        h('p', { class: 'dim ed-explain' }, `Passes when the measured bend stays within ${Math.max(0, a.target - a.tol)}°–${a.target + a.tol}° for ${a.holdSec} s. Score: 100 on target, 75 at the edge of the tolerance.`),
       );
     } else {
       const c = s.c50 ?? p.scoring?.c50 ?? DEFAULT_C50;
@@ -441,6 +445,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const si = stepAtFrame(ph);
     frameRead.textContent = n ? `FRAME ${ph + 1}/${n} · ${fmtTime(p.frames[ph]?.t ?? 0)}${si >= 0 ? ` · STEP ${si + 1}` : ''}` : 'NO EXPERT MOTION · ANGLE STEPS ONLY';
     playBtn.disabled = !n;
+    playBtn.hidden = !n;
     tlWrap.hidden = !n;
   }
 

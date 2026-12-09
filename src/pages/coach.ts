@@ -394,10 +394,23 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     receiver = rx;
     const lan = await lanInfo();
     if (receiver !== rx) return;
-    const url = phoneUrl(rx.room, lan);
-    const qr = qrcode(0, 'M');
-    qr.addData(url);
-    qr.make();
+    const codeEl = h('div', { class: 'co-qr-code' });
+    const urlEl = h('a', { class: 'co-qr-url mono', target: '_blank', rel: 'noopener' });
+    const drawCode = (ip?: string) => {
+      const url = phoneUrl(rx.room, lan, ip);
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      codeEl.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      urlEl.href = url;
+      urlEl.textContent = url;
+    };
+    drawCode();
+    // several interfaces (Wi-Fi + VPN, Ethernet…): let the user pick the one the phone can reach
+    const ips = lan?.ips ?? [];
+    const netSel = h('select', { 'aria-label': 'Network address for the phone' }, ...ips.map((ip) => h('option', { value: ip }, ip)));
+    netSel.addEventListener('change', () => drawCode(netSel.value));
+    const netRow = ips.length > 1 ? h('label', { class: 'co-qr-net mono dim' }, 'ADDRESS', netSel, h('span', {}, 'pick the one on your Wi-Fi')) : null;
     const state = h('div', { class: 'co-qr-state mono' }, 'WAITING FOR THE PHONE…');
     const cancel = h('button', { class: 'btn small' }, 'Cancel');
     const notes: string[] = [];
@@ -405,12 +418,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     else {
       if (!lan.ips.length) notes.push('No network address found. Connect this laptop to Wi-Fi.');
       if (!lan.https) notes.push('Phones only allow the camera over HTTPS. Restart with “npm run phone”, which serves HTTPS with a local certificate.');
-      if (['localhost', '127.0.0.1'].includes(location.hostname) && lan.ips.length) notes.push(`The QR code points at ${lan.ips[0]}; the phone must be on the same Wi-Fi.`);
+      if (['localhost', '127.0.0.1'].includes(location.hostname) && lan.ips.length === 1) notes.push(`The QR code points at ${lan.ips[0]}; the phone must be on the same Wi-Fi.`);
     }
     qrPanel.replaceChildren(
       h('div', { class: 'label' }, 'PHONE CAMERA · SCAN TO CONNECT'),
-      h('div', { class: 'co-qr-code', html: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) }),
-      h('a', { class: 'co-qr-url mono', href: url, target: '_blank', rel: 'noopener' }, url),
+      codeEl,
+      urlEl,
+      ...(netRow ? [netRow] : []),
       h(
         'ol',
         { class: 'co-qr-steps' },

@@ -1414,13 +1414,17 @@ table.spec {
   margin: 0 auto;
 }
 
-@media (max-width: 1000px) {
+/* six tabs + the pack readout need ~1250 px; below that the readout goes (the title block keeps the skill) */
+@media (max-width: 1260px) {
   .top-meta {
     display: none;
   }
   .topbar {
     grid-template-columns: auto 1fr;
   }
+}
+
+@media (max-width: 1000px) {
   .tab {
     padding: 0 12px;
   }
@@ -1747,7 +1751,7 @@ table.spec {
   border-bottom: 1px solid var(--line-2);
 }
 
-.ph-head .brand-name {
+.ph-head .ph-brand {
   color: var(--ink);
   font: 600 16px var(--cond);
   letter-spacing: 0.3em;
@@ -1852,6 +1856,16 @@ table.spec {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   gap: 22px;
   align-items: start;
+}
+
+@media (max-width: 1200px) {
+  .in-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.in-learners td:first-child {
+  white-space: nowrap;
 }
 
 .in-bars {
@@ -2182,4 +2196,37 @@ td.in-hotcol {
 .ob-foot {
   padding-top: 12px;
   border-top: 1px solid var(--line-2);
+}
+
+.ph-overlay:empty,
+.ph-overlay.idle {
+  display: none;
+}
+
+/* read-only fields look read-only */
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.co-qr-net {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.co-qr-net select {
+  width: auto;
+  height: 26px;
+}
+
+.ph-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink-4);
 }

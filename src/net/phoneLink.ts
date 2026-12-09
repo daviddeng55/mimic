@@ -70,8 +70,8 @@ export async function lanInfo(): Promise<LanInfo | null> {
 }
 
 /** The URL a phone should open to join `room`. */
-export function phoneUrl(room: string, lan: LanInfo | null): string {
-  const host = lan?.ips[0] ?? location.hostname;
+export function phoneUrl(room: string, lan: LanInfo | null, ip?: string): string {
+  const host = ip ?? lan?.ips[0] ?? location.hostname;
   const port = location.port ? `:${location.port}` : '';
   return `${location.protocol}//${host}${port}/#/phone?room=${room}`;
 }
