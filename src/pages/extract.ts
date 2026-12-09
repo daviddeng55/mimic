@@ -292,6 +292,7 @@ export function mount(root: HTMLElement): () => void {
         status.textContent = `Done: ${n} frames, hands found in ${pct}% (${tracker.delegate}).`;
         if (pct < 50) toast('Hands were found in under half of the frames — results may be poor. Better lighting or a closer shot helps.', 'err', 7000);
         resegment();
+        setPlayhead(0);
       }
     } catch (e) {
       console.error(e);
@@ -343,7 +344,13 @@ export function mount(root: HTMLElement): () => void {
     dlBtn.disabled = !ready;
     splitBtn.disabled = !ready;
     if (!ready) {
-      stepsBody.replaceChildren(h('tr', {}, h('td', { colspan: 7, class: 'dim', style: 'padding:14px 8px' }, frames.length ? 'No pauses found — lower the sensitivity.' : 'Steps appear here after extraction.')));
+      const anyHands = frames.some((f) => f.hands.length);
+      const msg = !frames.length
+        ? 'Steps appear here after extraction.'
+        : !anyHands
+          ? 'No hands were detected in this video. Try a closer, brighter shot with both hands visible.'
+          : 'No pauses found — lower the sensitivity or the minimum pause.';
+      stepsBody.replaceChildren(h('tr', {}, h('td', { colspan: 7, class: 'dim', style: 'padding:14px 8px' }, msg)));
       summary.textContent = '';
       return;
     }
@@ -472,7 +479,8 @@ export function mount(root: HTMLElement): () => void {
       }
     }
     const si = stepAt(playhead);
-    hud.lastElementChild!.textContent = `T ${fmtTime(playhead)}${si >= 0 ? ` · STEP ${si + 1}` : ''}`;
+    const hint = src.url && !busy ? (video.paused ? ' · CLICK TO PLAY' : ' · CLICK TO PAUSE') : '';
+    hud.lastElementChild!.textContent = `T ${fmtTime(playhead)}${si >= 0 ? ` · STEP ${si + 1}` : ''}${hint}`;
   }
 
   function drawTimeline(): void {
@@ -613,7 +621,9 @@ export function mount(root: HTMLElement): () => void {
     if (!src?.url || busy) return;
     if (video.paused) void video.play();
     else video.pause();
+    drawAll();
   });
+  video.addEventListener('pause', () => drawAll());
 
   const onResize = () => drawAll();
   window.addEventListener('resize', onResize);

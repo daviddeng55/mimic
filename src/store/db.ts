@@ -117,9 +117,11 @@ export interface Prefs {
   ghost: boolean;
   labels: boolean;
   mirror: boolean;
+  /** match against the mirror image of the expert */
+  leftHanded: boolean;
 }
 
-const DEFAULT_PREFS: Prefs = { voice: true, ghost: true, labels: true, mirror: true };
+const DEFAULT_PREFS: Prefs = { voice: true, ghost: true, labels: true, mirror: true, leftHanded: false };
 
 export function getPrefs(): Prefs {
   try {

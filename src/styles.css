@@ -1373,3 +1373,11 @@ table.spec {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.kbd {
+  font: 400 9.5px var(--mono);
+  color: var(--ink-4);
+  border: 1px solid var(--line-2);
+  padding: 0 4px;
+  align-self: center;
+}

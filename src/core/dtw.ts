@@ -196,25 +196,43 @@ export class StreamingDTW<T = Float32Array> {
     nL[0] = 1;
     nS[0] = t;
     for (let j = 1; j < m; j++) {
-      // three predecessors: (i-1, j-1) diagonal, (i-1, j) learner advances, (i, j-1) expert advances.
-      // Chosen by mean cost so paths of different length compete fairly.
+      // Three predecessors: (i-1, j-1) diagonal, (i-1, j) learner advances, (i, j-1) expert
+      // advances; chosen by mean cost so paths of different length compete fairly.
+      // (Inlined: this runs M times per camera frame.)
+      const lj = loc[j];
       let bestD = Infinity;
       let bestL = 0;
       let bestS = t;
       let bestMean = Infinity;
-      const cand = (d: number, l: number, st: number) => {
-        if (!Number.isFinite(d)) return;
-        const mean = (d + loc[j]) / (l + 1);
+      let d = D[j - 1];
+      if (d < Infinity) {
+        const mean = (d + lj) / (L[j - 1] + 1);
         if (mean < bestMean) {
           bestMean = mean;
           bestD = d;
-          bestL = l;
-          bestS = st;
+          bestL = L[j - 1];
+          bestS = S[j - 1];
         }
-      };
-      cand(D[j - 1], L[j - 1], S[j - 1]);
-      cand(D[j], L[j], S[j]);
-      cand(nD[j - 1], nL[j - 1], nS[j - 1]);
+      }
+      d = D[j];
+      if (d < Infinity) {
+        const mean = (d + lj) / (L[j] + 1);
+        if (mean < bestMean) {
+          bestMean = mean;
+          bestD = d;
+          bestL = L[j];
+          bestS = S[j];
+        }
+      }
+      d = nD[j - 1];
+      if (d < Infinity) {
+        const mean = (d + lj) / (nL[j - 1] + 1);
+        if (mean < bestMean) {
+          bestD = d;
+          bestL = nL[j - 1];
+          bestS = nS[j - 1];
+        }
+      }
       nD[j] = bestD + loc[j];
       nL[j] = bestL + 1;
       nS[j] = bestS;

@@ -130,3 +130,27 @@ describe('S4: CoachEngine', () => {
     expect(ev.some((x) => x.type === 'step-complete')).toBe(false);
   });
 });
+
+import { mirrorFrames, mirrorPack } from '../src/core/skillpack';
+
+describe('left-handed mode (mirrored expert)', () => {
+  it('mirroring twice is the identity', () => {
+    const f = pack.frames.slice(0, 5);
+    expect(mirrorFrames(mirrorFrames(f))).toEqual(f.map((x) => ({ t: x.t, hands: x.hands.map((h) => ({ ...h, lm: h.lm.map((v, j) => (j % 3 === 0 ? 1 - (1 - v) : v)) })) })));
+  });
+
+  it('a mirror-image performance scores high only against the mirrored pack', () => {
+    const lefty = mirrorFrames(learnerFixture('good', 7).frames);
+    const feed = (p: typeof pack) => {
+      const e = new CoachEngine(p);
+      lefty.forEach((f) => e.push(f, 4 / 3));
+      const last = lefty[lefty.length - 1];
+      for (let t = last.t; e.state !== 'done' && t < last.t + 80; t += 1 / 30) e.push({ t, hands: last.hands }, 4 / 3);
+      return e.total();
+    };
+    const mirrored = feed(mirrorPack(pack));
+    const plain = feed(pack);
+    expect(mirrored).toBeGreaterThanOrEqual(80);
+    expect(plain).toBeLessThan(mirrored - 25);
+  });
+});

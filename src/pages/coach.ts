@@ -8,7 +8,7 @@ import { learnerFixture, perturbFrames } from '../core/fixture';
 import { anchorOf, placeGhost, sharedSides, smoothAnchor, type Anchor } from '../core/ghost';
 import { HandSideStabilizer, SideConvention } from '../core/handAssign';
 import { OneEuro } from '../core/oneEuro';
-import { packAspect, stepDuration } from '../core/skillpack';
+import { mirrorFrames, mirrorPack, packAspect, stepDuration } from '../core/skillpack';
 import type { HandFrame, HandObs, Rep, Side, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive } from '../packs';
 import { ConsentError, getPrefs, hasConsent, saveRep, setConsent, setPrefs, type Prefs } from '../store/db';
@@ -25,9 +25,11 @@ const REC_FPS = 15;
 const REC_MAX_SEC = 180;
 
 export async function mount(root: HTMLElement): Promise<() => void> {
-  let pack: SkillPack = await activePack();
-  let engine = new CoachEngine(pack);
   let prefs: Prefs = getPrefs();
+  /** the selected pack as stored; `pack` is what we coach against (mirrored for left-handers) */
+  let base: SkillPack = await activePack();
+  let pack: SkillPack = prefs.leftHanded ? mirrorPack(base) : base;
+  let engine = new CoachEngine(pack);
   let mode: Mode = 'idle';
   let demoKind: DemoKind = 'good';
   let aspect = 4 / 3;
@@ -66,7 +68,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- elements
   const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
-  const overlay = h('canvas', { class: 'co-overlay' });
+  const overlay = h('canvas', { class: 'co-overlay', role: 'img', 'aria-label': 'Your hands (white) with the expert ghost hands (cyan) overlaid' });
   const hudL = h('span', {}, 'IDLE');
   const hudR = h('span', {}, '');
   const legend = h('div', { class: 'legend co-legend' }, h('span', { class: 'ex' }, h('i'), 'expert ghost'), h('span', { class: 'le' }, h('i'), 'you'), h('span', { class: 'at' }, h('i'), 'angles / spacing'));
@@ -103,14 +105,24 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const skipBtn = h('button', { class: 'btn', title: 'Skip this step (N)' }, 'Skip step ', h('span', { class: 'k' }, 'N'));
   const stopBtn = h('button', { class: 'btn' }, 'Stop');
   const toggles = {
-    voice: check('Voice tips', prefs.voice && speechAvailable(), (v) => (prefs = setPrefs({ voice: v }))),
-    ghost: check('Ghost', prefs.ghost, (v) => (prefs = setPrefs({ ghost: v }))),
+    voice: check('Voice tips', prefs.voice && speechAvailable(), (v) => (prefs = setPrefs({ voice: v })), 'V'),
+    ghost: check('Ghost', prefs.ghost, (v) => (prefs = setPrefs({ ghost: v })), 'G'),
     labels: check('Angles', prefs.labels, (v) => (prefs = setPrefs({ labels: v }))),
-    mirror: check('Mirror', prefs.mirror, (v) => {
+    mirror: check('Mirror view', prefs.mirror, (v) => {
       prefs = setPrefs({ mirror: v });
       video.classList.toggle('mirrored', v);
     }),
+    lefty: check('Left-handed', prefs.leftHanded, (v) => {
+      prefs = setPrefs({ leftHanded: v });
+      void endRep().then(() => {
+        pack = v ? mirrorPack(base) : base;
+        newEngine();
+        if (mode === 'demo') startDemo();
+        toast(v ? 'Coaching the mirror image of the expert (left-handed).' : 'Coaching the expert as recorded.');
+      });
+    }),
   };
+  toggles.lefty.title = 'Match against the mirror image of the expert — a left-handed square knot is still a square knot.';
   if (!speechAvailable()) (toggles.voice.querySelector('input') as HTMLInputElement).disabled = true;
   const consent = check('Save my reps on this device (hand landmarks + scores, IndexedDB). Off = nothing is stored.', hasConsent(), (v) => {
     setConsent(v);
@@ -126,7 +138,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const pctEl = h('span', { class: 'co-pct' }, '%');
   const gauge = h('div', { class: 'co-gauge' }, h('i'), ...[0, 25, 50, 75, 100].map((x) => h('span', { style: `left:${x}%` }, String(x))));
   const stepScoreEl = h('span', { class: 'num' }, '—');
-  const expertCanvas = h('canvas', { class: 'co-expert' });
+  const expertCanvas = h('canvas', { class: 'co-expert', role: 'img', 'aria-label': 'Looping animation of the expert performing the current step' });
   const expertCap = h('span', { class: 'label' }, 'DETAIL A — ', h('b', {}, 'Expert, this step'));
   const scoreBody = h('tbody');
   const totalEl = h('span', { class: 'num co-total' }, '—');
@@ -147,7 +159,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         { class: 'stack' },
         stage,
         tipBar,
-        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, demoRow, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror),
+        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, demoRow, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror, toggles.lefty),
         h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start' }, consent, legend),
       ),
       h(
@@ -179,14 +191,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // ---------------------------------------------------------------- pack selection
   async function fillPacks(): Promise<void> {
     const packs = await allPacks();
-    packSelect.replaceChildren(...packs.map((p) => h('option', { value: p.id, selected: p.id === pack.id }, `${p.name} · ${p.steps.length} steps`)));
+    packSelect.replaceChildren(...packs.map((p) => h('option', { value: p.id, selected: p.id === base.id }, `${p.name} · ${p.steps.length} steps`)));
   }
   packSelect.addEventListener('change', () => chooseActive(packSelect.value));
   const onActive = async () => {
     const next = await activePack();
-    if (next.id === pack.id) return;
+    if (next.id === base.id) return;
     await endRep();
-    pack = next;
+    base = next;
+    pack = prefs.leftHanded ? mirrorPack(base) : base;
     newEngine();
     await fillPacks();
     if (mode === 'demo') startDemo();
@@ -268,13 +281,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const det = performance.now() - now;
       if (warm > 3) detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
       const t = (now - clock0) / 1000;
-      const hands = stab.assign(raw).map((hd) => {
-        const lm = hd.lm.slice();
-        filters[hd.side].filter(lm, t);
-        return { ...hd, lm };
-      });
-      for (const s of ['Left', 'Right'] as const) if (!hands.some((x) => x.side === s)) filters[s].reset();
-      process(hands, t, now);
+      process(smooth(stab.assign(raw), t), t, now);
     }
     scheduleCamera();
   }
@@ -283,8 +290,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   demoBtn.addEventListener('click', () => startDemo());
   function makeDemo(): { frames: HandFrame[]; aspect: number } {
     const seed = 1 + Math.floor(Math.random() * 1000);
-    if (pack.source.synthetic && pack.id.startsWith('demo-')) {
-      return { frames: learnerFixture(demoKind, seed).frames, aspect: 4 / 3 };
+    if (base.source.synthetic && base.id.startsWith('demo-')) {
+      const frames = learnerFixture(demoKind, seed).frames;
+      return { frames: prefs.leftHanded ? mirrorFrames(frames) : frames, aspect: 4 / 3 };
     }
     const a = packAspect(pack);
     const first = pack.steps[0].start;
@@ -325,7 +333,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const el = (now - demoStart) / 1000;
       let pushed = false;
       while (demoIdx < demoFrames.length && demoFrames[demoIdx].t <= el) {
-        process(demoFrames[demoIdx].hands, demoFrames[demoIdx].t, now);
+        // the demo goes through the same filtering as the camera
+        process(smooth(demoFrames[demoIdx].hands, demoFrames[demoIdx].t), demoFrames[demoIdx].t, now);
         demoIdx++;
         pushed = true;
       }
@@ -404,8 +413,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       return;
     }
     const rep: Rep = {
-      skillId: pack.id,
-      skillName: pack.name,
+      skillId: base.id,
+      skillName: base.name,
       createdAt: new Date().toISOString(),
       durationSec: Math.round((engine.lastT - engine.repStartT) * 10) / 10,
       total: engine.total(),
@@ -423,6 +432,17 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   // ---------------------------------------------------------------- per frame
+  /** 1€-filters each hand; a hand that disappears restarts its filter. */
+  function smooth(hands: HandObs[], t: number): HandObs[] {
+    const out = hands.map((hd) => {
+      const lm = hd.lm.slice();
+      filters[hd.side].filter(lm, t);
+      return { ...hd, lm };
+    });
+    for (const s of ['Left', 'Right'] as const) if (!out.some((x) => x.side === s)) filters[s].reset();
+    return out;
+  }
+
   function process(hands: HandObs[], t: number, now: number): void {
     if (lastFrameAt && ++warm > 3) {
       const inst = 1000 / Math.max(1, now - lastFrameAt);
@@ -683,6 +703,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     else if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') skipBtn.click();
     else if (e.key === 'g' || e.key === 'G') toggles.ghost.querySelector('input')!.click();
     else if (e.key === 'v' || e.key === 'V') toggles.voice.querySelector('input')!.click();
+    else if (e.key === 'Escape' && mode !== 'idle') stopBtn.click();
   };
   window.addEventListener('keydown', onKey);
   const onResize = () => drawStage();
@@ -707,11 +728,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   };
 }
 
-function check(label: string, initial: boolean, onChange: (v: boolean) => void): HTMLLabelElement {
+function check(label: string, initial: boolean, onChange: (v: boolean) => void, key?: string): HTMLLabelElement {
   const input = h('input', { type: 'checkbox' });
   input.checked = initial;
   input.addEventListener('change', () => onChange(input.checked));
-  return h('label', { class: 'check' }, input, h('span', {}, label));
+  return h('label', { class: 'check' }, input, h('span', {}, label), key ? h('span', { class: 'kbd' }, key) : null);
 }
 
 /** Centre and zoom that frame every hand of a step inside the inset. */

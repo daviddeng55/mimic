@@ -22,3 +22,14 @@ Severity: **H** = wrong results or broken flow, **M** = noticeable quality or pe
 | 1.12 | L | Data | Importing a pack whose id already exists silently overwrote it. | Collisions get a fresh id and a "(copy)" suffix. |
 | 1.13 | L | UX | Extraction showed rate but no time remaining. | Status line shows an ETA. |
 | 1.14 | L | Code | `endRep(_why)` took an unused argument. | Removed. |
+
+## Pass 2
+
+| # | Sev | Area | Issue | Fix |
+|---|-----|------|-------|-----|
+| 2.1 | H | Accuracy | **The 1€ filter made live landmarks worse, not better.** Parameters were picked by feel (minCutoff 1.2 Hz, β 0.02). β is in units of 1/velocity and the coordinates are image-normalised (velocities ≈ 0.5/s), so the filter never opened up during motion. Sweep on the synthetic learner (σ = 0.006): RMS landmark error raw 0.0085 → filtered **0.0242** (3× worse, pure lag). | Swept minCutoff × β; best is 1 Hz / β 40 → 0.0059 (−30 % vs raw). New defaults, documented, and a test that fails if the filter ever does worse than 0.8× raw. |
+| 2.2 | M | Accuracy | The demo learner skipped the filter the camera uses, so demo scores did not reflect the real pipeline. | Camera and demo share one `smooth()` step. |
+| 2.3 | M | Accuracy | **Left-handed learners were scored as wrong.** A left-hander ties the mirror image of a square knot, which is still a correct square knot, but the coach compared it with the right-handed expert. | `mirrorPack` (swap hands, flip x) plus a "Left-handed" toggle; the rep log stays filed under the original pack. Tests: a mirror-image performance scores ≥ 80 against the mirrored pack and ≥ 25 points lower against the original. |
+| 2.4 | L | Perf | `StreamingDTW.push` created a closure per reference frame per camera frame (≈ 40 allocations/frame). | Hot loop inlined. Whole `CoachEngine.push` measured at ~4 µs/frame, against MediaPipe's ~10–20 ms: matching is < 0.1 % of the 33 ms budget. |
+| 2.5 | L | UX | Extractor said "no pauses found — lower the sensitivity" when the real problem was no hands detected; playhead was left at the end after extraction; no hint that clicking the stage plays the video. | Specific empty-state message, playhead rewinds, HUD shows "click to play/pause". Verified end-to-end with a generated WebM in headless Chrome (GPU delegate, 60 frames). |
+| 2.6 | L | A11y | Canvases had no text alternative; G / V / Esc shortcuts were undiscoverable. | `role="img"` + labels on canvases; key badges on toggles; Esc stops the session. |

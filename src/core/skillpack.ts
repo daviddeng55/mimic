@@ -100,3 +100,23 @@ export function stepDuration(p: SkillPack, i: number): number {
   const s = p.steps[i];
   return Math.max(1 / p.fps, (s.end - s.start) / p.fps);
 }
+
+/**
+ * Mirror image of a recording: left and right hands swap roles and x flips. A left-handed
+ * learner performs the mirror image of a right-handed expert (a mirrored square knot is
+ * still a square knot), so the coach can match against this instead.
+ */
+export function mirrorFrames(frames: readonly HandFrame[]): HandFrame[] {
+  return frames.map((f) => ({
+    t: f.t,
+    hands: f.hands.map((h) => ({
+      side: h.side === 'Left' ? ('Right' as const) : ('Left' as const),
+      score: h.score,
+      lm: h.lm.map((v, j) => (j % 3 === 0 ? 1 - v : v)),
+    })),
+  }));
+}
+
+export function mirrorPack(p: SkillPack): SkillPack {
+  return { ...p, frames: mirrorFrames(p.frames), steps: p.steps.map((s) => ({ ...s })) };
+}

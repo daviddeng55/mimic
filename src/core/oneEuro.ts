@@ -1,6 +1,10 @@
 /**
  * One Euro filter (Casiez et al. 2012): low lag when moving fast, strong smoothing when
  * nearly still. Used on every landmark coordinate of the live webcam stream.
+ *
+ * Defaults were tuned on the synthetic learner (image-normalised coordinates, 30 fps,
+ * jitter σ = 0.006): minCutoff 1 Hz / β 40 cuts landmark error ~30 % versus raw. Small β
+ * values (< 1) are far too laggy at this coordinate scale — they made error 3× worse.
  */
 export class OneEuro {
   private x: Float64Array | null = null;
@@ -9,8 +13,8 @@ export class OneEuro {
 
   constructor(
     private readonly dim: number,
-    private readonly minCutoff = 1.2,
-    private readonly beta = 0.02,
+    private readonly minCutoff = 1.0,
+    private readonly beta = 40,
     private readonly dCutoff = 1,
   ) {
     this.dx = new Float64Array(dim);
