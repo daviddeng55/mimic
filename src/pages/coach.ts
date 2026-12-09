@@ -1,5 +1,5 @@
 /**
- * SHEET 03 — Live coach.
+ * SHEET 04 — Live coach.
  * Webcam (or a synthetic demo learner) → MediaPipe Hands → 1€ filter → CoachEngine
  * (streaming DTW per step) → ghost hands, match %, spoken tips, rep log.
  */
@@ -187,7 +187,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     h(
       'div',
       { class: 'co-head' },
-      h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 03'), 'Live coach'),
+      h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 04'), 'Live coach'),
       h('label', { class: 'field co-pack' }, h('span', { class: 'label' }, 'Skill pack'), packSelect),
     ),
     h(

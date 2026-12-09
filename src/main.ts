@@ -20,9 +20,11 @@ interface Route {
 const ROUTES: Route[] = [
   { path: '', no: '01', title: 'Index', load: () => import('./pages/home') },
   { path: 'extract', no: '02', title: 'Extract', load: () => import('./pages/extract') },
-  { path: 'coach', no: '03', title: 'Coach', load: () => import('./pages/coach') },
-  { path: 'history', no: '04', title: 'Rep log', load: () => import('./pages/history') },
+  { path: 'edit', no: '03', title: 'Edit', load: () => import('./pages/edit') },
+  { path: 'coach', no: '04', title: 'Coach', load: () => import('./pages/coach') },
+  { path: 'history', no: '05', title: 'Rep log', load: () => import('./pages/history') },
 ];
+const SHEETS = String(ROUTES.length).padStart(2, '0');
 
 const markSvg = `<svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect x="0.5" y="0.5" width="25" height="25" fill="none" stroke="currentColor" stroke-opacity=".5"/><path d="M5 20V6l8 8 8-8v14" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="14" r="1.6" fill="#5fd0ff"/></svg>`;
 
@@ -32,7 +34,7 @@ const tabs = ROUTES.map((r) =>
 );
 const packLabel = h('span', {}, '—');
 const page = h('main', { class: 'page', id: 'page' });
-const tbSheet = h('span', { class: 'tb-v' }, '01 / 04');
+const tbSheet = h('span', { class: 'tb-v' }, `01 / ${SHEETS}`);
 const tbSkill = h('span', { class: 'tb-v' }, '—');
 
 app.append(
@@ -62,7 +64,7 @@ app.append(
           h('div', {}, h('span', { class: 'tb-k' }, 'Sheet'), tbSheet),
           h('div', {}, h('span', { class: 'tb-k' }, 'Skill'), tbSkill),
           h('div', {}, h('span', { class: 'tb-k' }, 'Scale'), h('span', { class: 'tb-v' }, '1 PU = 1 PALM')),
-          h('div', {}, h('span', { class: 'tb-k' }, 'Rev'), h('span', { class: 'tb-v' }, 'v0.1')),
+          h('div', {}, h('span', { class: 'tb-k' }, 'Rev'), h('span', { class: 'tb-v' }, 'v0.2')),
         ),
       ),
     ),
@@ -94,7 +96,7 @@ async function route(): Promise<void> {
   tabs.forEach((t) => t.toggleAttribute('aria-current', false));
   const tab = tabs.find((t) => t.dataset.path === r.path);
   tab?.setAttribute('aria-current', 'page');
-  tbSheet.textContent = `${r.no} / 04`;
+  tbSheet.textContent = `${r.no} / ${SHEETS}`;
   document.title = `Mimic — ${r.title}`;
   page.replaceChildren();
   const mod = await r.load();

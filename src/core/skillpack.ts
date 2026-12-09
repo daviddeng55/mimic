@@ -77,7 +77,7 @@ export function parsePack(json: unknown): SkillPack {
   const n = frames.length;
   const rawSteps = Array.isArray(p.steps) ? p.steps : [];
   if (n < 2 && rawSteps.some((s) => s && !parseAngle(s.angle))) throw new PackError('Skill pack has no frames.');
-  const steps: Step[] = rawSteps
+  const parsed = rawSteps
     .filter((s) => s && typeof s === 'object')
     .map((s) => {
       const angle = parseAngle(s.angle);
@@ -86,8 +86,11 @@ export function parsePack(json: unknown): SkillPack {
       return { s, angle, start, end };
     })
     // pose steps need expert motion; angle steps may have none
-    .filter((x) => x.angle || x.end - x.start >= 2)
-    .sort((a, b) => a.start - b.start)
+    .filter((x) => x.angle || x.end - x.start >= 2);
+  // keep the author's order, unless pose steps are out of video order (then sort by start)
+  const poseStarts = parsed.filter((x) => x.end > x.start).map((x) => x.start);
+  if (poseStarts.some((v, i) => i > 0 && v < poseStarts[i - 1])) parsed.sort((a, b) => a.start - b.start);
+  const steps: Step[] = parsed
     .map(({ s, angle, start, end }, i) => {
       const st: Step = { index: i, start, end, label: typeof s.label === 'string' && s.label.trim() ? s.label.trim() : `Step ${i + 1}`, tip: typeof s.tip === 'string' && s.tip.trim() ? s.tip.trim() : undefined };
       if (angle) st.angle = angle;

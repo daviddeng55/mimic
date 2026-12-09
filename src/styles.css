@@ -1569,3 +1569,89 @@ table.spec {
   font-size: 26px;
   line-height: 1.1;
 }
+
+/* ------------------------------------------------------------ v2: pack editor */
+
+.ed-bar {
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+
+.ed-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.ed-stage-wrap {
+  max-height: 52vh;
+}
+
+.ed-stage {
+  display: block;
+  width: 100%;
+  max-height: 52vh;
+}
+
+.ed-detail-head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 12px;
+  font: 600 18px var(--cond);
+}
+
+.ed-detail-head .mono {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.ed-detail .ex-form {
+  margin-top: 12px;
+}
+
+.ed-nums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ed-num input {
+  width: 100%;
+  min-width: 0;
+}
+
+.ed-explain {
+  font-size: 12.5px;
+  margin: 10px 0 0;
+  max-width: 52ch;
+}
+
+.ed-table tr {
+  cursor: pointer;
+}
+
+.ed-table input {
+  width: 100%;
+}
+
+.ed-issues {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.field textarea {
+  height: auto;
+  padding: 7px 9px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+@media (max-width: 1000px) {
+  .ed-grid {
+    grid-template-columns: 1fr;
+  }
+}

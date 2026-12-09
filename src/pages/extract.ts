@@ -83,6 +83,7 @@ export function mount(root: HTMLElement): () => void {
   const splitBtn = h('button', { class: 'btn small', disabled: true }, 'Split at playhead');
   const nameIn = h('input', { type: 'text', value: 'Square knot', 'aria-label': 'Skill name' });
   const saveBtn = h('button', { class: 'btn primary', disabled: true }, 'Save & coach');
+  const editBtn = h('button', { class: 'btn', disabled: true, title: 'Save, then fine-tune boundaries, tolerances and tips in the pack editor' }, 'Save & edit');
   const dlBtn = h('button', { class: 'btn', disabled: true }, 'Download JSON');
   const summary = h('div', { class: 'mono dim', style: 'font-size:11px' }, '');
 
@@ -163,7 +164,7 @@ export function mount(root: HTMLElement): () => void {
         splitBtn,
         h('span', { style: 'flex:1' }),
         h('label', { class: 'field', style: 'width:260px' }, h('span', { class: 'label' }, 'Skill name'), nameIn),
-        h('div', { class: 'row', style: 'align-self:end' }, dlBtn, saveBtn),
+        h('div', { class: 'row', style: 'align-self:end' }, dlBtn, editBtn, saveBtn),
       ),
       h('div', { style: 'margin-top:8px' }, summary),
     ),
@@ -341,6 +342,7 @@ export function mount(root: HTMLElement): () => void {
   function renderSteps(): void {
     const ready = steps.length > 0;
     saveBtn.disabled = !ready;
+    editBtn.disabled = !ready;
     dlBtn.disabled = !ready;
     splitBtn.disabled = !ready;
     if (!ready) {
@@ -416,7 +418,7 @@ export function mount(root: HTMLElement): () => void {
   function buildPack(): SkillPack {
     return {
       format: 'mimic.skillpack',
-      version: 1,
+      version: 2,
       id: uid(),
       name: nameIn.value.trim() || 'Untitled skill',
       description: `Extracted from ${src?.name ?? 'video'}`,
@@ -427,6 +429,18 @@ export function mount(root: HTMLElement): () => void {
       steps: steps.map((s, i) => ({ ...s, index: i, label: s.label.trim() || `Step ${i + 1}` })),
     };
   }
+
+  editBtn.addEventListener('click', async () => {
+    try {
+      const p = buildPack();
+      await savePack(p);
+      chooseActive(p.id);
+      toast(`Saved “${p.name}”. Opening the editor.`);
+      location.hash = `#/edit?id=${encodeURIComponent(p.id)}`;
+    } catch (e) {
+      toast(`Could not save: ${(e as Error).message}`, 'err');
+    }
+  });
 
   saveBtn.addEventListener('click', async () => {
     try {

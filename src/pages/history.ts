@@ -1,5 +1,5 @@
 /**
- * SHEET 04 — Rep log. Improvement over reps for one skill: stat tiles, total-score line with
+ * SHEET 05 — Rep log. Improvement over reps for one skill: stat tiles, total-score line with
  * a least-squares trend, a step × rep heat matrix, and the full table (which doubles as the
  * accessible table view of both charts).
  */
@@ -40,7 +40,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const tooltip = h('div', { class: 'hi-tip', role: 'tooltip', hidden: true });
 
   root.append(
-    h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 04'), 'Rep log'),
+    h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 05'), 'Rep log'),
     h('p', { class: 'lede' }, 'Every saved attempt, and whether you are getting better. Stored only in this browser; nothing is recorded unless the consent box on the coach sheet is ticked.'),
     h('div', { class: 'row hi-filters' }, h('label', { class: 'field', style: 'width:min(380px,100%)' }, h('span', { class: 'label' }, 'Skill'), skillSel)),
     body,
