@@ -94,3 +94,69 @@ Data flow: video → HandTracker → `HandFrame[]` → `segment` → `SkillPack`
 - [x] **M4 Rep log** — IndexedDB with consent, history page with charts, tests (S6 consent)
 - [x] **M5 Docs** — README (run, real video test, what works, what is shaky, next 5)
 - [x] **Q1–Q3 Quality passes** — strict review → REVIEW.md → fixes (accuracy, 30 fps, UI polish)
+
+---
+
+# v2 — branch `feat/mimic-v2`
+
+v1 coaches one pose skill from one video on one laptop for one person. v2 makes the
+tracking hold up on real people, adds a second kind of skill (an object's **angle**, not a
+hand pose), lets an author fine-tune packs, frees the camera from the laptop, adds an
+instructor's view across learners, exports the reps as a robot-learning dataset, and makes
+the first minute obvious to a newcomer.
+
+## v2 features
+
+1. **Tracking quality.** 1€ smoothing on every landmark, short occlusions held and long ones
+   reported (not scored), confidence and teleport gating, and matching that does not care about
+   hand size, camera distance, finger proportions or handedness (left-handers are detected
+   automatically). A 3-second **calibration** measures the learner's hands (size, bone
+   proportions, jitter, label convention, framing, light) and the coach retargets the expert's
+   bones to the learner's.
+2. **Rod bending (object-aware skill).** A stand-in for conduit bending: bend a rod to a target
+   angle. A line detector (Sobel edges → orientation-constrained Hough → segments, written
+   in TypeScript, no OpenCV binary) finds the rod's two arms near the hands, measures the bend angle
+   live, and grades it against target ± tolerance with a hold time. A protractor, target wedge
+   and angle readout are drawn in the blueprint overlay. Packs can mix pose steps and angle steps.
+3. **Skill pack editor.** Open any pack: rename it and its steps, drag step boundaries on a
+   timeline, set per-step tolerance (pose: match tolerance + pass mark; angle: target, ± degrees,
+   hold time) and the tip spoken for each step. Export/import JSON (format v2, reads v1).
+4. **Phone camera.** `npm run phone` serves the app over HTTPS on the local network as a PWA.
+   The coach shows a QR code; the phone opens it, streams its camera over **WebRTC** straight to
+   the laptop (signalling via the local dev server, no STUN/TURN, nothing leaves the LAN).
+5. **Instructor view.** Learners, reps, per-step scores, the most-failed step, a replay of any
+   rep with the expert's ghost hands, CSV report.
+6. **Robot data export.** Reps as a **LeRobot v2.1** dataset (Parquet per episode, `meta/info.json`,
+   episodes/tasks/stats) with a Hugging Face dataset card; zipped in the browser.
+7. **Onboarding + demo.** First-run flow (what it is, consent, name, handedness, calibrate or demo),
+   bundled sample data (sample learners and reps generated on-device from the shipped synthetic
+   fixtures) and a 60-second script in DEMO.md.
+
+## v2 success criteria
+
+| # | Criterion | How it is measured |
+|---|-----------|--------------------|
+| T1 | Hand size / camera distance invariance | Same synthetic performance at 0.6×–1.6× scale and different aspect/offset scores within ±5 points, all ≥ 80 |
+| T2 | Anatomy invariance | A learner with 20 % longer fingers scores higher with bone retargeting than without, and ≥ 80 |
+| T3 | Handedness | Mirror-image performance: auto mode scores ≥ 80 and picks "left"; normal performance picks "right" |
+| T4 | Occlusion | 15 % single-hand dropout in bursts costs < 5 points; a 3 s total loss neither advances nor times out a step |
+| T5 | Calibration | Recovers palm size within 5 %, bone ratios within 5 %, flags mirrored labels and moving / missing hands |
+| A1 | Angle accuracy | Synthetic rod images (0–120°, any rotation, noise, clutter, hand blobs): error ≤ 2° median, ≤ 4° worst |
+| A2 | Angle grading | Hold within tolerance completes the step; overshoot / undershoot give the right direction tip |
+| E1 | Editor | Boundary edits keep steps ordered and non-overlapping; tolerances change engine behaviour; v1 packs import |
+| P1 | Phone | Signalling store unit tests; two headless Chrome pages stream video over WebRTC through the local server |
+| I1 | Instructor | Aggregates (pass rate, most-failed step) and CSV escaping unit-tested; replay aligns ghost to rep |
+| D1 | Dataset | Parquet files read back with correct shapes; info.json/episodes/tasks consistent; card present |
+
+## v2 milestones
+
+- [ ] **V0 Plan** — branch, this checklist
+- [ ] **V1 Tracking quality** — confidence/teleport gating, occlusion states, auto handedness, bone retargeting, calibration step, invariance tests (T1–T5)
+- [ ] **V2 Rod bending skill** — line/bend detector, angle steps in packs + engine, protractor overlay, synthetic rod scenes, demo, tests (A1–A2)
+- [ ] **V3 Skill pack editor** — editor sheet, timeline drag, tolerances, tips, pack format v2, tests (E1)
+- [ ] **V4 Phone camera** — HTTPS LAN serve, PWA, QR pairing, WebRTC, signalling plugin, tests (P1)
+- [ ] **V5 Instructor view** — learners, dashboard, most-failed step, replay with ghost, CSV, tests (I1)
+- [ ] **V6 Robot data export** — LeRobot v2.1 zip with dataset card, tests (D1)
+- [ ] **V7 Onboarding + demo** — first-run flow, sample data, DEMO.md
+- [ ] **R1–R3 Review passes** — bugs, UX, design → REVIEW.md
+- [ ] **V8 README** — run, what works, what's left, what needs a real human
