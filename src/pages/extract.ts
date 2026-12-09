@@ -275,7 +275,9 @@ export function mount(root: HTMLElement): () => void {
         if (i % 3 === 0 || i === n - 1) {
           const el = (performance.now() - t0) / 1000;
           (meter.firstElementChild as HTMLElement).style.width = `${((i + 1) / n) * 100}%`;
-          status.textContent = `Frame ${i + 1}/${n} · ${((i + 1) / el).toFixed(1)} fps · hands in ${Math.round((withHands / (i + 1)) * 100)}% · ${tracker.delegate}`;
+          const rate = (i + 1) / Math.max(el, 1e-3);
+          const eta = Math.max(0, (n - i - 1) / rate);
+          status.textContent = `Frame ${i + 1}/${n} · ${rate.toFixed(1)} fps · ~${Math.ceil(eta)} s left · hands in ${Math.round((withHands / (i + 1)) * 100)}% · ${tracker.delegate}`;
           playhead = t;
           frames = out;
           drawAll(out[out.length - 1]);

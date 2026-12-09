@@ -8,7 +8,7 @@ import { StreamingDTW, type StreamState } from './dtw';
 import { costToScore, DEFAULT_C50, weightedTotal } from './scoring';
 import { packAspect, stepDuration } from './skillpack';
 import { bestTip, type Diagnosis, type TipContext } from './tips';
-import type { HandFrame, SkillPack, StepResult } from './types';
+import type { HandFrame, HandObs, Side, SkillPack, StepResult } from './types';
 
 export interface CoachConfig {
   c50: number;
@@ -18,7 +18,8 @@ export interface CoachConfig {
   holdFrames: number;
   /** a step only counts as performed if its match is at least this; otherwise it eventually times out */
   minCompleteScore: number;
-  /** a step cannot complete faster than this fraction of the expert's duration */
+  /** a step cannot complete faster than this fraction of the expert's duration, and its
+   *  alignment must span at least this fraction in learner time (no "teleporting" through it) */
   minStepFrac: number;
   /** live score below which the learner is "off" */
   tipScore: number;
@@ -31,14 +32,18 @@ export interface CoachConfig {
   ghostLeadSec: number;
   /** smoothing of the live score (EMA weight of the newest frame) */
   liveAlpha: number;
+  /** a hand that drops out (occlusion, motion blur) is held at its last pose for this long */
+  holdMissingSec: number;
+  /** step timeouts only count time with at least one hand in view */
+  pauseWhenNoHands: boolean;
 }
 
 export const DEFAULT_COACH: CoachConfig = {
   c50: DEFAULT_C50,
   completeProgress: 0.92,
   holdFrames: 3,
-  minCompleteScore: 30,
-  minStepFrac: 0.4,
+  minCompleteScore: 45,
+  minStepFrac: 0.5,
   tipScore: 55,
   tipHoldSec: 1.2,
   tipCooldownSec: 7,
@@ -46,6 +51,8 @@ export const DEFAULT_COACH: CoachConfig = {
   timeoutMinSec: 12,
   ghostLeadSec: 0.3,
   liveAlpha: 0.15,
+  holdMissingSec: 0.4,
+  pauseWhenNoHands: true,
 };
 
 export type CoachEvent =
@@ -98,6 +105,12 @@ export class CoachEngine {
   private ringPos = 0;
   private seenHands = 0;
   private feat = new Float32Array(FEAT_DIM);
+  private prevT = 0;
+  private lastIndex = 0;
+  private lastProgress = 0;
+  private lastSeen: Partial<Record<Side, { hand: HandObs; t: number }>> = {};
+  /** time in the current step that counts towards its timeout */
+  private activeTime = 0;
 
   constructor(
     readonly pack: SkillPack,
@@ -124,6 +137,9 @@ export class CoachEngine {
     this.liveCost = NaN;
     this.lowSince = -1;
     this.ringN = 0;
+    this.activeTime = 0;
+    this.lastIndex = 0;
+    this.lastProgress = 0;
     if (i < this.expert.length) this.dtw = new StreamingDTW(this.expert[i], frameDistance);
   }
 
@@ -133,7 +149,22 @@ export class CoachEngine {
     this.seenHands = 0;
     this.lastTipAt = -Infinity;
     this.lastTipKey = undefined;
+    this.lastSeen = {};
     this.beginStep(0, 0);
+  }
+
+  /** Fills short dropouts with the hand's last pose (causal; the learner never sees a future frame). */
+  private holdHands(frame: HandFrame): HandFrame {
+    const hands = [...frame.hands];
+    for (const side of ['Left', 'Right'] as const) {
+      const cur = hands.find((h) => h.side === side);
+      if (cur) this.lastSeen[side] = { hand: cur, t: frame.t };
+      else {
+        const prev = this.lastSeen[side];
+        if (prev && frame.t - prev.t <= this.cfg.holdMissingSec) hands.push(prev.hand);
+      }
+    }
+    return hands.length === frame.hands.length ? frame : { t: frame.t, hands };
   }
 
   private finishStep(t: number, completed: boolean, events: CoachEvent[]): void {
@@ -193,12 +224,34 @@ export class CoachEngine {
       this.state = 'active';
       this.repStartT = t;
       this.stepStartT = t;
-      this.lastTipAt = t; // give the learner a moment before the first tip
+      this.prevT = t;
+      this.lastTipAt = t - this.cfg.tipCooldownSec + 2; // first tip no sooner than 2 s in
       events.push({ type: 'rep-start' });
     }
 
-    const f = frameFeatures(frame, { aspect, view: 'facing' }, this.feat);
-    const st = this.dtw.push(f);
+    const dt = Math.max(0, Math.min(0.5, t - this.prevT));
+    this.prevT = t;
+    const held = this.holdHands(frame);
+    if (held.hands.length || !this.cfg.pauseWhenNoHands) this.activeTime += dt;
+    const elapsed = t - this.stepStartT;
+    const expertDur = stepDuration(this.pack, this.step);
+
+    if (!held.hands.length) {
+      // nobody in view: nothing to match. Freeze progress; nudge them back after a moment.
+      this.liveCost = NaN;
+      if (this.lowSince < 0) this.lowSince = t;
+      if (t - this.lowSince >= this.cfg.tipHoldSec && t - this.lastTipAt >= this.cfg.tipCooldownSec) {
+        this.lastTipAt = t;
+        this.lastTipKey = 'show-both';
+        events.push({ type: 'tip', tip: { key: 'show-both', text: 'Bring both hands back into view.', severity: 3 }, step: this.step });
+      }
+      return { ...idle, live: NaN, ghostFrame: this.ghostAbs(this.lastIndex), stepFrame: this.lastIndex, progress: this.lastProgress };
+    }
+
+    const f = frameFeatures(held, { aspect, view: 'facing' }, this.feat);
+    const st = this.dtw.push(f, t);
+    this.lastIndex = st.index;
+    this.lastProgress = st.progress;
 
 
     // live score: smoothed local distance to the aligned expert frame
@@ -211,11 +264,10 @@ export class CoachEngine {
     this.ringPos = (this.ringPos + 1) % RING;
     this.ringN = Math.min(RING, this.ringN + 1);
 
-    const elapsed = t - this.stepStartT;
-    const expertDur = stepDuration(this.pack, this.step);
     const atEnd =
       st.progress >= this.cfg.completeProgress &&
       elapsed >= this.cfg.minStepFrac * expertDur &&
+      st.fullSpan >= this.cfg.minStepFrac * expertDur &&
       costToScore(st.fullCost, this.cfg.c50) >= this.cfg.minCompleteScore;
     if (atEnd) {
       this.endFrames++;
@@ -241,7 +293,7 @@ export class CoachEngine {
     }
     // track the best whole-step alignment seen, so a timeout still reports how close they got
     if (st.fullCost < this.bestTimeout) this.bestTimeout = st.fullCost;
-    if (elapsed > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
+    if (this.activeTime > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
       this.finishStep(t, false, events);
       return update;
     }

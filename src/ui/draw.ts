@@ -314,3 +314,20 @@ export function fitCanvas(c: HTMLCanvasElement, aspect: number, mirror: boolean)
   }
   return { w, h, mirror, dpr };
 }
+
+const layerCache = new Map<string, HTMLCanvasElement>();
+
+/** Paints a static layer (grid, rulers) once per size/key and reuses it every frame. */
+export function cachedLayer(key: string, w: number, h: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const k = `${key}:${w}x${h}`;
+  let c = layerCache.get(k);
+  if (!c) {
+    if (layerCache.size > 8) layerCache.clear();
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    paint(c.getContext('2d')!);
+    layerCache.set(k, c);
+  }
+  return c;
+}

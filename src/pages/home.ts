@@ -1,6 +1,6 @@
-import { PackError, parsePack } from '../core/skillpack';
+import { PackError, parsePack, uid } from '../core/skillpack';
 import { activePack, allPacks, chooseActive, demoPack } from '../packs';
-import { deletePack, savePack } from '../store/db';
+import { deletePack, getPack, savePack } from '../store/db';
 import { download, fmtTime, h, toast } from '../ui/dom';
 
 const PIPELINE_SVG = `
@@ -114,7 +114,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     if (!f) return;
     try {
       const pack = parsePack(JSON.parse(await f.text()) as unknown);
-      if (pack.id === demoPack().id) pack.id = `${pack.id}-import`;
+      // never overwrite the built-in pack or an existing one silently
+      if (pack.id === demoPack().id || (await getPack(pack.id))) {
+        pack.id = uid();
+        pack.name = `${pack.name} (copy)`;
+      }
       await savePack(pack);
       chooseActive(pack.id);
       toast(`Imported “${pack.name}” (${pack.steps.length} steps).`);

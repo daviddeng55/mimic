@@ -13,7 +13,7 @@ import type { HandFrame, HandObs, Rep, Side, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive } from '../packs';
 import { ConsentError, getPrefs, hasConsent, saveRep, setConsent, setPrefs, type Prefs } from '../store/db';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
-import { COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
+import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
 
@@ -21,6 +21,8 @@ type Mode = 'idle' | 'starting' | 'camera' | 'demo';
 type DemoKind = 'good' | 'sloppy' | 'wrong';
 
 const REC_FPS = 15;
+/** landmark recording stops after this long (scores continue); keeps a rep under ~2 MB */
+const REC_MAX_SEC = 180;
 
 export async function mount(root: HTMLElement): Promise<() => void> {
   let pack: SkillPack = await activePack();
@@ -70,7 +72,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const legend = h('div', { class: 'legend co-legend' }, h('span', { class: 'ex' }, h('i'), 'expert ghost'), h('span', { class: 'le' }, h('i'), 'you'), h('span', { class: 'at' }, h('i'), 'angles / spacing'));
 
   const packSelect = h('select', { 'aria-label': 'Skill pack' });
-  const demoSeg = segButtons(['good', 'sloppy', 'wrong'], 'good', (v) => (demoKind = v as DemoKind));
+  const onDemoKind = (v: string) => {
+    demoKind = v as DemoKind;
+    demoSeg.set(v);
+    demoSeg2.set(v);
+    if (mode === 'demo') void restart();
+  };
+  const demoSeg = segButtons(['good', 'sloppy', 'wrong'], 'good', onDemoKind);
+  const demoSeg2 = segButtons(['good', 'sloppy', 'wrong'], 'good', onDemoKind);
+  const demoRow = h('span', { class: 'row co-demorow', hidden: true }, h('span', { class: 'label' }, 'Demo learner'), demoSeg2.el);
   const camBtn = h('button', { class: 'btn primary' }, 'Start camera');
   const demoBtn = h('button', { class: 'btn' }, 'Run demo learner');
   const startMsg = h('div', { class: 'dim', style: 'font-size:12px;max-width:44ch' }, 'Camera frames are processed on this device and never uploaded.');
@@ -137,7 +147,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         { class: 'stack' },
         stage,
         tipBar,
-        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror),
+        h('div', { class: 'row co-controls' }, restartBtn, skipBtn, stopBtn, demoRow, h('span', { style: 'flex:1' }), toggles.voice, toggles.ghost, toggles.labels, toggles.mirror),
         h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start' }, consent, legend),
       ),
       h(
@@ -175,7 +185,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const onActive = async () => {
     const next = await activePack();
     if (next.id === pack.id) return;
-    await endRep('switch');
+    await endRep();
     pack = next;
     newEngine();
     await fillPacks();
@@ -304,6 +314,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     aspect = d.aspect;
     demoIdx = 0;
     mode = 'demo';
+    demoRow.hidden = false;
     empty.hidden = true;
     video.hidden = true;
     beginSession();
@@ -352,11 +363,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     stream = null;
     video.srcObject = null;
     mode = 'idle';
+    demoRow.hidden = true;
     stopSpeaking();
   }
 
   stopBtn.addEventListener('click', async () => {
-    await endRep('stop');
+    await endRep();
     stopAll();
     empty.hidden = false;
     result.hidden = true;
@@ -372,14 +384,14 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   });
 
   async function restart(): Promise<void> {
-    await endRep('restart');
+    await endRep();
     engine.reset();
     resetRepState();
     if (mode === 'demo') startDemo();
   }
 
   /** Saves an unfinished rep when the learner bails out mid-way (if they did anything). */
-  async function endRep(_why: string): Promise<void> {
+  async function endRep(): Promise<void> {
     if (repSaved || engine.state !== 'active') return;
     if (!engine.results.length && engine.lastT - engine.repStartT < 3) return;
     await persistRep(false);
@@ -422,7 +434,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const u = engine.push({ t, hands }, aspect);
     const m = performance.now() - m0;
     matchMs = matchMs ? matchMs * 0.9 + m * 0.1 : m;
-    if (engine.state === 'active' && t - lastRecT >= 1 / REC_FPS - 1e-3) {
+    if (engine.state === 'active' && t - lastRecT >= 1 / REC_FPS - 1e-3 && t - engine.repStartT <= REC_MAX_SEC) {
       lastRecT = t;
       repFrames.push({ t: Math.round((t - engine.repStartT) * 1000) / 1000, hands: hands.map((x) => ({ side: x.side, score: Math.round(x.score * 100) / 100, lm: x.lm.map((v) => Math.round(v * 1e4) / 1e4) })) });
     }
@@ -558,12 +570,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const v = fitCanvas(overlay, aspect, prefs.mirror);
     const ctx = overlay.getContext('2d')!;
     ctx.clearRect(0, 0, v.w, v.h);
-    if (mode === 'demo' || mode === 'idle') {
-      ctx.fillStyle = COLORS.paper;
-      ctx.fillRect(0, 0, v.w, v.h);
-      drawGrid(ctx, v, 24);
-    } else drawGrid(ctx, v, 48, 0.55);
-    drawRulers(ctx, v);
+    const paper = mode !== 'camera';
+    ctx.drawImage(
+      cachedLayer(paper ? 'coach-paper' : 'coach-cam', v.w, v.h, (c) => {
+        if (paper) {
+          c.fillStyle = COLORS.paper;
+          c.fillRect(0, 0, v.w, v.h);
+          drawGrid(c, v, 24);
+        } else drawGrid(c, v, 48, 0.55);
+        drawRulers(c, v);
+      }),
+      0,
+      0,
+    );
     if (mode === 'idle') return;
 
     // ghost
@@ -610,14 +629,28 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // expert loop inset (its own clock)
   let insetRaf = 0;
+  let insetKey = '';
   const insetStart = performance.now();
   function drawInset(): void {
+    insetRaf = requestAnimationFrame(drawInset);
+    const i0 = Math.min(engine.step, pack.steps.length - 1);
+    const s0 = pack.steps[i0];
+    const k0 = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (s0.end - s0.start + Math.round(pack.fps * 0.6));
+    const key = `${pack.id}:${i0}:${k0}:${prefs.mirror}:${expertCanvas.clientWidth}`;
+    if (key === insetKey) return; // content only changes at the pack's frame rate
+    insetKey = key;
     const a = packAspect(pack);
     const v = fitCanvas(expertCanvas, a, prefs.mirror);
     const ctx = expertCanvas.getContext('2d')!;
-    ctx.fillStyle = COLORS.paper;
-    ctx.fillRect(0, 0, v.w, v.h);
-    drawGrid(ctx, v, 16);
+    ctx.drawImage(
+      cachedLayer('inset', v.w, v.h, (c) => {
+        c.fillStyle = COLORS.paper;
+        c.fillRect(0, 0, v.w, v.h);
+        drawGrid(c, v, 16);
+      }),
+      0,
+      0,
+    );
     const i = Math.min(engine.step, pack.steps.length - 1);
     const s = pack.steps[i];
     const len = s.end - s.start;
@@ -640,7 +673,6 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     ctx.fillStyle = COLORS.expert;
     ctx.fillRect(0, v.h - 3 * v.dpr, p * v.w, 3 * v.dpr);
     expertCap.lastElementChild!.textContent = `Expert, step ${i + 1}`;
-    insetRaf = requestAnimationFrame(drawInset);
   }
 
   // ---------------------------------------------------------------- keyboard & lifecycle
@@ -660,11 +692,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   renderScores();
   renderSide(true);
   drawStage();
-  insetRaf = requestAnimationFrame(drawInset);
+  drawInset();
 
   return () => {
     disposed = true;
-    void endRep('leave');
+    void endRep();
     stopAll();
     cancelAnimationFrame(insetRaf);
     tracker?.close();

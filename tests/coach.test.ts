@@ -97,4 +97,36 @@ describe('S4: CoachEngine', () => {
     expect(tips.length).toBeGreaterThan(0);
     expect(tips.some((t) => /left/.test(t.tip.text) && /(Close|Bend)/.test(t.tip.text))).toBe(true);
   });
+
+  it('is robust to hands dropping out for a few frames (occlusion)', () => {
+    const clean = run(learnerFixture('good', 3).frames).e.total();
+    const dropped = run(learnerFixture('good', 3, { dropout: 0.2 }).frames).e.total();
+    expect(Math.abs(clean - dropped)).toBeLessThan(3);
+  });
+
+  it('does not time a step out while the learner is out of view', () => {
+    const e = new CoachEngine(pack);
+    const first = learnerFixture('good', 1).frames[0];
+    for (let i = 0; i < 10; i++) e.push({ t: i / 30, hands: first.hands }, 4 / 3);
+    expect(e.state).toBe('active');
+    for (let t = 0.4; t < 60; t += 1 / 30) e.push({ t, hands: [] }, 4 / 3);
+    expect(e.results).toHaveLength(0);
+    expect(e.step).toBe(0);
+  });
+
+  it('times out a step after enough in-view time without progress', () => {
+    const e = new CoachEngine(pack);
+    const wrong = learnerFixture('wrong', 1).frames;
+    let ev: CoachEvent[] = [];
+    for (let i = 0; i < 30 * 14; i++) ev = ev.concat(e.push({ t: i / 30, hands: wrong[i % 60].hands }, 4 / 3).events);
+    expect(ev.some((x) => x.type === 'step-timeout')).toBe(true);
+  });
+
+  it('a learner who just holds the start pose never completes a step', () => {
+    const e = new CoachEngine(pack);
+    const first = learnerFixture('good', 2).frames[0];
+    const ev: CoachEvent[] = [];
+    for (let t = 0; t < 20; t += 1 / 30) ev.push(...e.push({ t, hands: first.hands }, 4 / 3).events);
+    expect(ev.some((x) => x.type === 'step-complete')).toBe(false);
+  });
 });

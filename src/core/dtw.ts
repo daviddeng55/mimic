@@ -111,6 +111,8 @@ export interface StreamState {
   fullCost: number;
   /** Local distance between the current learner frame and expert frame `index`. */
   local: number;
+  /** Learner time covered by the whole-reference alignment (now − its start), in push() time units. */
+  fullSpan: number;
 }
 
 /**
@@ -125,6 +127,10 @@ export class StreamingDTW<T = Float32Array> {
   private nD: Float64Array;
   private nL: Float64Array;
   private local: Float64Array;
+  /** learner time at which the best path to j started (open begin) */
+  private S: Float64Array;
+  private nS: Float64Array;
+  private now = 0;
   private frames = 0;
   private lastIndex = 0;
 
@@ -151,6 +157,8 @@ export class StreamingDTW<T = Float32Array> {
     this.nD = new Float64Array(m);
     this.nL = new Float64Array(m);
     this.local = new Float64Array(m);
+    this.S = new Float64Array(m);
+    this.nS = new Float64Array(m);
     this.reset();
   }
 
@@ -169,12 +177,16 @@ export class StreamingDTW<T = Float32Array> {
     this.lastIndex = 0;
   }
 
-  push(x: T): StreamState {
+  /** Adds one learner frame. `t` (e.g. seconds) defaults to the frame count. */
+  push(x: T, t: number = this.frames): StreamState {
     const m = this.ref.length;
     const D = this.D;
     const L = this.L;
     const nD = this.nD;
     const nL = this.nL;
+    const S = this.S;
+    const nS = this.nS;
+    this.now = t;
     const loc = this.local;
     for (let j = 0; j < m; j++) loc[j] = this.dist(x, this.ref[j]);
     // open begin: the reference may start at this learner frame
@@ -182,31 +194,37 @@ export class StreamingDTW<T = Float32Array> {
     // learner frames can never be cheaper than starting fresh, so nD[0] is just the local cost.
     nD[0] = loc[0];
     nL[0] = 1;
+    nS[0] = t;
     for (let j = 1; j < m; j++) {
       // three predecessors: (i-1, j-1) diagonal, (i-1, j) learner advances, (i, j-1) expert advances.
       // Chosen by mean cost so paths of different length compete fairly.
       let bestD = Infinity;
       let bestL = 0;
+      let bestS = t;
       let bestMean = Infinity;
-      const cand = (d: number, l: number) => {
+      const cand = (d: number, l: number, st: number) => {
         if (!Number.isFinite(d)) return;
         const mean = (d + loc[j]) / (l + 1);
         if (mean < bestMean) {
           bestMean = mean;
           bestD = d;
           bestL = l;
+          bestS = st;
         }
       };
-      cand(D[j - 1], L[j - 1]);
-      cand(D[j], L[j]);
-      cand(nD[j - 1], nL[j - 1]);
+      cand(D[j - 1], L[j - 1], S[j - 1]);
+      cand(D[j], L[j], S[j]);
+      cand(nD[j - 1], nL[j - 1], nS[j - 1]);
       nD[j] = bestD + loc[j];
       nL[j] = bestL + 1;
+      nS[j] = bestS;
     }
     this.D = nD;
     this.L = nL;
+    this.S = nS;
     this.nD = D;
     this.nL = L;
+    this.nS = S;
     this.frames++;
     return this.state();
   }
@@ -251,6 +269,7 @@ export class StreamingDTW<T = Float32Array> {
       costAtIndex: this.meanCost(idx),
       fullCost: this.meanCost(m - 1),
       local: this.local[idx],
+      fullSpan: Number.isFinite(this.D[m - 1]) ? this.now - this.S[m - 1] : 0,
     };
   }
 }
