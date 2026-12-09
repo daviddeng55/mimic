@@ -3,6 +3,7 @@
  * learner is on, how far into the step they are (streaming DTW), live and final match %,
  * and when to offer a tip.
  */
+import { AngleFilter, angleScore, angleTip, type AngleSample } from './angle';
 import { FEAT_DIM, frameDistance, frameFeatures, meanFeatures } from './features';
 import { StreamingDTW, type StreamState } from './dtw';
 import { costToScore, DEFAULT_C50, weightedTotal } from './scoring';
@@ -76,6 +77,18 @@ export interface CoachUpdate {
   handsVisible: number;
   events: CoachEvent[];
   dtw: StreamState | null;
+  /** angle steps only */
+  angle?: AngleUpdate;
+}
+
+export interface AngleUpdate {
+  /** filtered bend (degrees), NaN when the rod is not visible */
+  value: number;
+  target: number;
+  tol: number;
+  within: boolean;
+  /** 0..1 of the hold time completed */
+  hold: number;
 }
 
 const RING = 20;
@@ -111,6 +124,13 @@ export class CoachEngine {
   private lastSeen: Partial<Record<Side, { hand: HandObs; t: number }>> = {};
   /** time in the current step that counts towards its timeout */
   private activeTime = 0;
+  // angle steps
+  private angleFilter = new AngleFilter();
+  private holdStart = -1;
+  private holdErrs: number[] = [];
+  private bestAbs = Infinity;
+  private lostSince = -1;
+  private lastFreshT = -Infinity;
 
   constructor(
     readonly pack: SkillPack,
@@ -119,7 +139,7 @@ export class CoachEngine {
     this.cfg = { ...DEFAULT_COACH, c50: pack.scoring?.c50 ?? DEFAULT_C50, ...cfg };
     const aspect = packAspect(pack);
     const opts = { aspect, view: pack.source.view };
-    this.expert = pack.steps.map((s) => pack.frames.slice(s.start, s.end).map((f) => frameFeatures(f, opts)));
+    this.expert = pack.steps.map((s) => (s.angle ? [] : pack.frames.slice(s.start, s.end).map((f) => frameFeatures(f, opts))));
     for (let i = 0; i < RING; i++) this.ringU.push(new Float32Array(FEAT_DIM));
     this.beginStep(0, 0);
   }
@@ -135,8 +155,10 @@ export class CoachEngine {
 
   /** Best score the current step would get if it ended now (0 before any match). */
   get currentBestScore(): number {
+    const st = this.pack.steps[Math.min(this.step, this.stepCount - 1)];
+    if (st?.angle) return Number.isFinite(this.bestAbs) ? angleScore(this.bestAbs, st.angle.tol) : 0;
     const c = Math.min(this.bestFull, this.bestTimeout);
-    return Number.isFinite(c) ? costToScore(c, this.cfg.c50) : 0;
+    return Number.isFinite(c) ? costToScore(c, this.c50) : 0;
   }
 
   private beginStep(i: number, t: number): void {
@@ -151,7 +173,20 @@ export class CoachEngine {
     this.activeTime = 0;
     this.lastIndex = 0;
     this.lastProgress = 0;
-    if (i < this.expert.length) this.dtw = new StreamingDTW(this.expert[i], frameDistance);
+    this.holdStart = -1;
+    this.holdErrs = [];
+    this.bestAbs = Infinity;
+    this.angleFilter.reset();
+    if (i < this.expert.length && this.expert[i].length) this.dtw = new StreamingDTW(this.expert[i], frameDistance);
+  }
+
+  /** Match tolerance of the current step (pose distance scoring 50 %). */
+  private get c50(): number {
+    return this.pack.steps[Math.min(this.step, this.stepCount - 1)]?.c50 ?? this.cfg.c50;
+  }
+
+  private get passScore(): number {
+    return this.pack.steps[Math.min(this.step, this.stepCount - 1)]?.pass ?? this.cfg.minCompleteScore;
   }
 
   reset(): void {
@@ -180,10 +215,15 @@ export class CoachEngine {
 
   private finishStep(t: number, completed: boolean, events: CoachEvent[]): void {
     const s = this.pack.steps[this.step];
+    const score = s.angle
+      ? completed
+        ? angleScore(this.holdErrs.reduce((a, b) => a + b, 0) / Math.max(1, this.holdErrs.length), s.angle.tol)
+        : angleScore(this.bestAbs, s.angle.tol)
+      : costToScore(Number.isFinite(this.bestFull) ? this.bestFull : this.bestTimeout, this.c50);
     const result: StepResult = {
       index: this.step,
       label: s.label,
-      score: Math.round(costToScore(Number.isFinite(this.bestFull) ? this.bestFull : this.bestTimeout, this.cfg.c50) * 10) / 10,
+      score: Math.round(score * 10) / 10,
       durationSec: Math.max(0, t - this.stepStartT),
       completed,
     };
@@ -221,7 +261,16 @@ export class CoachEngine {
     return Math.round(weightedTotal(this.results.map((r) => r.score), weights) * 10) / 10;
   }
 
-  push(frame: HandFrame, aspect: number): CoachUpdate {
+  /** Is the current step graded on an object angle? */
+  get isAngleStep(): boolean {
+    return !!this.pack.steps[Math.min(this.step, this.stepCount - 1)]?.angle;
+  }
+
+  /**
+   * Feed one learner frame. `angle` is the bend measured in this camera frame (angle steps);
+   * pose steps ignore it.
+   */
+  push(frame: HandFrame, aspect: number, angle?: AngleSample | null): CoachUpdate {
     const events: CoachEvent[] = [];
     const t = frame.t;
     this.lastT = t;
@@ -230,7 +279,8 @@ export class CoachEngine {
     if (this.state === 'done') return { ...idle, step: this.stepCount - 1, progress: 1 };
 
     if (this.state === 'waiting') {
-      this.seenHands = handsVisible ? this.seenHands + 1 : 0;
+      const seen = handsVisible > 0 || (this.isAngleStep && angle?.value != null);
+      this.seenHands = seen ? this.seenHands + 1 : 0;
       if (this.seenHands < 3) return idle;
       this.state = 'active';
       this.repStartT = t;
@@ -242,6 +292,7 @@ export class CoachEngine {
 
     const dt = Math.max(0, Math.min(0.5, t - this.prevT));
     this.prevT = t;
+    if (this.isAngleStep) return this.pushAngle(t, dt, handsVisible, angle ?? null, events);
     const held = this.holdHands(frame);
     if (held.hands.length || !this.cfg.pauseWhenNoHands) this.activeTime += dt;
     const elapsed = t - this.stepStartT;
@@ -267,7 +318,7 @@ export class CoachEngine {
 
     // live score: smoothed local distance to the aligned expert frame
     this.liveCost = Number.isNaN(this.liveCost) ? st.local : this.liveCost + this.cfg.liveAlpha * (st.local - this.liveCost);
-    const live = costToScore(this.liveCost, this.cfg.c50);
+    const live = costToScore(this.liveCost, this.c50);
 
     // remember recent frames for tips
     this.ringU[this.ringPos].set(f);
@@ -279,12 +330,12 @@ export class CoachEngine {
       st.progress >= this.cfg.completeProgress &&
       elapsed >= this.cfg.minStepFrac * expertDur &&
       st.fullSpan >= this.cfg.minStepFrac * expertDur &&
-      costToScore(st.fullCost, this.cfg.c50) >= this.cfg.minCompleteScore;
+      costToScore(st.fullCost, this.c50) >= this.passScore;
     if (atEnd) {
       this.endFrames++;
       if (st.fullCost < this.bestFull) this.bestFull = st.fullCost;
     } else this.endFrames = 0;
-    const stepScore = costToScore(Math.min(this.bestFull, st.fullCost), this.cfg.c50);
+    const stepScore = costToScore(Math.min(this.bestFull, st.fullCost), this.c50);
 
     const update: CoachUpdate = {
       step: this.step,
@@ -325,8 +376,70 @@ export class CoachEngine {
     return update;
   }
 
+  private pushAngle(t: number, dt: number, handsVisible: number, sample: AngleSample | null, events: CoachEvent[]): CoachUpdate {
+    const chk = this.pack.steps[this.step].angle!;
+    const a = this.angleFilter.push(sample, t);
+    const seen = Number.isFinite(a);
+    // the filter bridges short gaps for display, but a hold only counts while the rod is actually seen
+    const fresh = sample?.value != null;
+    if (fresh) this.lastFreshT = t;
+    else if (t - this.lastFreshT > 0.3) this.holdStart = -1;
+    if (seen || handsVisible || !this.cfg.pauseWhenNoHands) this.activeTime += dt;
+    const base: CoachUpdate = { step: this.step, stepFrame: 0, ghostFrame: this.ghostAbs(0), progress: 0, live: NaN, stepScore: this.currentBestScore, handsVisible, events, dtw: null };
+    if (!seen) {
+      this.liveCost = NaN;
+      this.holdStart = -1;
+      if (this.lostSince < 0) this.lostSince = t;
+      if (t - this.lostSince >= 2 && t - this.lastTipAt >= this.cfg.tipCooldownSec) {
+        this.lastTipAt = t;
+        this.lastTipKey = 'rod';
+        events.push({ type: 'tip', tip: { key: 'rod', text: 'Hold the rod up in front of the camera, against a plain background.', severity: 3 }, step: this.step });
+      }
+      return { ...base, angle: { value: NaN, target: chk.target, tol: chk.tol, within: false, hold: 0 } };
+    }
+    this.lostSince = -1;
+    const abs = Math.abs(a - chk.target);
+    const live = angleScore(abs, chk.tol);
+    // a cost on the pose scale (for the handedness leader check)
+    this.liveCost = (abs / Math.max(0.1, chk.tol)) * 0.3;
+    if (abs < this.bestAbs) this.bestAbs = abs;
+    const within = abs <= chk.tol;
+    let hold = 0;
+    if (within && (fresh || this.holdStart >= 0)) {
+      if (this.holdStart < 0) {
+        this.holdStart = t;
+        this.holdErrs = [];
+      }
+      if (fresh) this.holdErrs.push(abs);
+      hold = Math.min(1, (t - this.holdStart) / Math.max(0.05, chk.holdSec));
+    } else this.holdStart = -1;
+    const progress = within ? 0.7 + 0.3 * hold : chk.target > 0 ? 0.7 * Math.max(0, Math.min(1, a / chk.target)) : 0;
+    const update: CoachUpdate = { ...base, progress, live, stepScore: this.currentBestScore, angle: { value: a, target: chk.target, tol: chk.tol, within, hold } };
+    if (within && hold >= 1 && fresh) {
+      this.finishStep(t, true, events);
+      return update;
+    }
+    if (this.activeTime > Math.max(this.cfg.timeoutMinSec, 20, 8 * chk.holdSec)) {
+      this.finishStep(t, false, events);
+      return update;
+    }
+    if (!within) {
+      if (this.lowSince < 0) this.lowSince = t;
+      if (t - this.lowSince >= this.cfg.tipHoldSec && t - this.lastTipAt >= this.cfg.tipCooldownSec) {
+        const tip = angleTip(a, chk.target, chk.tol);
+        if (tip) {
+          this.lastTipAt = t;
+          this.lastTipKey = tip.key;
+          events.push({ type: 'tip', tip: { ...tip, severity: 2 }, step: this.step });
+        }
+      }
+    } else this.lowSince = -1;
+    return update;
+  }
+
   private ghostAbs(stepFrame: number): number {
     const s = this.pack.steps[Math.min(this.step, this.stepCount - 1)];
+    if (s.end <= s.start) return -1;
     const lead = Math.round(this.cfg.ghostLeadSec * this.pack.fps);
     return Math.min(s.end - 1, s.start + stepFrame + lead);
   }

@@ -940,6 +940,7 @@ table.spec {
 }
 
 .co-video,
+.co-scene,
 .co-overlay {
   position: absolute;
   inset: 0;
@@ -949,7 +950,12 @@ table.spec {
   object-fit: fill;
 }
 
-.co-video.mirrored {
+.co-scene {
+  image-rendering: auto;
+}
+
+.co-video.mirrored,
+.co-scene.mirrored {
   transform: scaleX(-1);
 }
 
@@ -1542,4 +1548,24 @@ table.spec {
 
 .cal-panel .row {
   margin-top: 12px;
+}
+
+/* ------------------------------------------------------------ v2: angle steps */
+
+.co-angle {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 0.8fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+
+.co-angle .num {
+  font-size: 15px;
+}
+
+.co-angle .co-angle-val {
+  font-size: 26px;
+  line-height: 1.1;
 }

@@ -18,7 +18,7 @@ describe('skill pack', () => {
   it('rejects things that are not skill packs', () => {
     expect(() => parsePack(null)).toThrow(PackError);
     expect(() => parsePack({ format: 'nope' })).toThrow(/Not a Mimic/);
-    expect(() => parsePack({ ...pack, version: 2 })).toThrow(/version/);
+    expect(() => parsePack({ ...pack, version: 3 })).toThrow(/version/);
     expect(() => parsePack({ ...pack, steps: [] })).toThrow(/no steps/);
     expect(() => parsePack({ ...pack, frames: [] })).toThrow(/no frames/);
   });

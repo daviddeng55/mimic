@@ -3,14 +3,18 @@
  * Webcam (or a synthetic demo learner) → MediaPipe Hands → 1€ filter → CoachEngine
  * (streaming DTW per step) → ghost hands, match %, spoken tips, rep log.
  */
+import type { AngleSample } from '../core/angle';
 import type { Calibration } from '../core/calibration';
+import { renderRodScene, rodDemoAngle } from '../core/rodScene';
+import { drawBend, drawBendTarget } from '../ui/drawAngle';
+import { handPrior, measureBend, toGray, type BendMeasure } from '../vision/rodDetector';
 import type { CoachEvent, CoachUpdate } from '../core/coachEngine';
 import { calibrationFrames, learnerFixture, perturbFrames } from '../core/fixture';
 import { anchorOf, placeGhost, sharedSides, smoothAnchor, type Anchor } from '../core/ghost';
 import { SideConvention } from '../core/handAssign';
 import { HandedCoach, type Handedness } from '../core/handedCoach';
 import { retargetPack } from '../core/retarget';
-import { mirrorFrames, packAspect, stepDuration } from '../core/skillpack';
+import { hasAngleSteps, mirrorFrames, packAspect, stepDuration } from '../core/skillpack';
 import { HandTracking, type TrackResult } from '../core/tracking';
 import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive } from '../packs';
@@ -75,6 +79,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   lumaCanvas.height = 24;
   let lastLuma: number | undefined;
   let repFrames: RepFrame[] = [];
+  // object (rod) measurement
+  const grayCanvas = document.createElement('canvas');
+  let lastBend: (BendMeasure & { norm: { vertex: [number, number]; endA: [number, number]; endB: [number, number] } }) | null = null;
+  let rodDemo = false;
   let lastRecT = -Infinity;
   let repSaved = false;
   // perf
@@ -88,6 +96,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // ---------------------------------------------------------------- elements
   const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
   const overlay = h('canvas', { class: 'co-overlay', role: 'img', 'aria-label': 'Your hands (white) with the expert ghost hands (cyan) overlaid' });
+  const sceneCanvas = h('canvas', { class: 'co-scene', hidden: true, 'aria-hidden': 'true' });
   const hudL = h('span', {}, 'IDLE');
   const hudR = h('span', {}, '');
   const legend = h('div', { class: 'legend co-legend' }, h('span', { class: 'ex' }, h('i'), 'expert ghost'), h('span', { class: 'le' }, h('i'), 'you'), h('span', { class: 'at' }, h('i'), 'angles / spacing'));
@@ -120,7 +129,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     startMsg,
   );
   const result = h('div', { class: 'co-result', hidden: true });
-  const stage = h('div', { class: 'stage co-stage' }, video, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, result);
+  const stage = h('div', { class: 'stage co-stage' }, video, sceneCanvas, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, result);
 
   const tipText = h('span', { class: 'co-tip-text' }, 'Tips appear here when you drift from the expert.');
   const tipBar = h('div', { class: 'co-tip', 'aria-live': 'polite' }, h('span', { class: 'label' }, 'NOTE ▸'), tipText);
@@ -135,6 +144,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     mirror: check('Mirror view', prefs.mirror, (v) => {
       prefs = setPrefs({ mirror: v });
       video.classList.toggle('mirrored', v);
+      sceneCanvas.classList.toggle('mirrored', v);
     }),
   };
   const handSeg = segButtons(['auto', 'right', 'left'], prefs.handedness, (v) => {
@@ -166,6 +176,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const pctEl = h('span', { class: 'co-pct' }, '%');
   const gauge = h('div', { class: 'co-gauge' }, h('i'), ...[0, 25, 50, 75, 100].map((x) => h('span', { style: `left:${x}%` }, String(x))));
   const stepScoreEl = h('span', { class: 'num' }, '—');
+  const angleRow = h('div', { class: 'co-angle', hidden: true });
   const expertCanvas = h('canvas', { class: 'co-expert', role: 'img', 'aria-label': 'Looping animation of the expert performing the current step' });
   const expertCap = h('span', { class: 'label' }, 'DETAIL A — ', h('b', {}, 'Expert, this step'));
   const scoreBody = h('tbody');
@@ -202,6 +213,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           stepMeter,
           h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, pctEl)), h('div', { class: 'co-stepscore' }, h('div', { class: 'label' }, 'Step if ended now'), stepScoreEl)),
           gauge,
+          angleRow,
         ),
         h('section', { class: 'frame' }, h('div', { class: 'frame-head' }, expertCap, h('span', { class: 'label' }, 'loop')), expertCanvas),
         h(
@@ -216,6 +228,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     ),
   );
   video.classList.toggle('mirrored', prefs.mirror);
+  sceneCanvas.classList.toggle('mirrored', prefs.mirror);
 
   // ---------------------------------------------------------------- pack selection
   async function fillPacks(): Promise<void> {
@@ -316,9 +329,36 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       if (warm > 3) detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
       const t = (now - clock0) / 1000;
       if (calPanel && warm % 5 === 0) lastLuma = sampleLuma();
-      process(tracking.process(raw, t, aspect), t, now);
+      const tr = tracking.process(raw, t, aspect);
+      const sample = !calPanel && engine.isAngleStep ? measureFromVideo(tr.hands) : undefined;
+      process(tr, t, now, sample);
     }
     scheduleCamera();
+  }
+
+  /** Runs the bend detector on a 320-px-wide grayscale copy of the camera frame. */
+  function measureFromVideo(hands: HandObs[]): AngleSample {
+    const gw = 320;
+    const gh = Math.round(gw / aspect);
+    if (grayCanvas.width !== gw || grayCanvas.height !== gh) {
+      grayCanvas.width = gw;
+      grayCanvas.height = gh;
+    }
+    const c = grayCanvas.getContext('2d', { willReadFrequently: true })!;
+    c.drawImage(video, 0, 0, gw, gh);
+    const img = toGray(c.getImageData(0, 0, gw, gh).data, gw, gh);
+    return measureImage(img, hands);
+  }
+
+  function measureImage(img: { w: number; h: number; data: Uint8Array | Uint8ClampedArray }, hands: HandObs[]): AngleSample {
+    const m = measureBend(img, handPrior(hands, img.w, img.h));
+    if (!m) {
+      lastBend = null;
+      return { value: null };
+    }
+    const n = (p: [number, number]): [number, number] => [p[0] / img.w, p[1] / img.h];
+    lastBend = { ...m, norm: { vertex: n(m.vertex), endA: n(m.endA), endB: n(m.endB) } };
+    return { value: m.angle, confidence: m.confidence };
   }
 
   /** Mean luma (0..255) of the camera image, from a 32×24 thumbnail. */
@@ -447,6 +487,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     demoCal = false;
     calPanel?.el.remove();
     calPanel = null;
+    if (hasAngleSteps(base)) return startRodDemo();
     const d = makeDemo();
     demoFrames = d.frames;
     aspect = d.aspect;
@@ -478,6 +519,64 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     rafHandle = requestAnimationFrame(tick);
   }
 
+  /** Camera-free rod demo: synthetic camera frames go through the real bend detector. */
+  function startRodDemo(): void {
+    rodDemo = true;
+    aspect = 4 / 3;
+    mode = 'demo';
+    demoRow.hidden = false;
+    empty.hidden = true;
+    video.hidden = true;
+    sceneCanvas.hidden = false;
+    sceneCanvas.width = 320;
+    sceneCanvas.height = 240;
+    beginSession();
+    demoStart = performance.now();
+    const seed = 1 + Math.floor(Math.random() * 1000);
+    const sctx = sceneCanvas.getContext('2d')!;
+    const rgba = sctx.createImageData(320, 240);
+    const lefty = demoKind === 'lefty';
+    let lastT = -1;
+    const tick = () => {
+      if (mode !== 'demo' || !rodDemo) return;
+      const now = performance.now();
+      const t = (now - demoStart) / 1000;
+      if (t - lastT >= 1 / 30) {
+        lastT = t;
+        const bend = rodDemoAngle(demoKind, t);
+        const sc = renderRodScene({
+          w: 320,
+          h: 240,
+          bend,
+          dir: (lefty ? 0 : 180) + 4 * Math.sin(t * 0.4),
+          sign: lefty ? 1 : -1,
+          vertex: [160 + 6 * Math.sin(t * 0.3), 150 + 4 * Math.cos(t * 0.5)],
+          armA: 0.5,
+          armB: 0.48,
+          noise: 5,
+          clutter: 7,
+          hands: true,
+          seed,
+        });
+        // blueprint-tinted monochrome "camera"
+        const d = rgba.data;
+        for (let i = 0, j = 0; j < sc.gray.length; i += 4, j++) {
+          const g = sc.gray[j] / 255;
+          d[i] = 7 + g * 180;
+          d[i + 1] = 26 + g * 205;
+          d[i + 2] = 46 + g * 209;
+          d[i + 3] = 255;
+        }
+        sctx.putImageData(rgba, 0, 0);
+        const hands = sc.hands.map((x) => ({ ...x, lm: x.lm.slice() }));
+        const tr = tracking.process(hands, t, aspect);
+        process(tr, t, now, measureImage({ w: 320, h: 240, data: sc.gray }, tr.hands));
+      }
+      rafHandle = requestAnimationFrame(tick);
+    };
+    rafHandle = requestAnimationFrame(tick);
+  }
+
   // ---------------------------------------------------------------- session
   function beginSession(): void {
     clock0 = performance.now();
@@ -503,6 +602,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     video.srcObject = null;
     mode = 'idle';
     demoRow.hidden = true;
+    rodDemo = false;
+    sceneCanvas.hidden = true;
+    lastBend = null;
     stopSpeaking();
   }
 
@@ -568,7 +670,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   // ---------------------------------------------------------------- per frame
-  function process(tr: TrackResult, t: number, now: number): void {
+  function process(tr: TrackResult, t: number, now: number, angle?: AngleSample): void {
     const hands = tr.hands;
     lastTrack = tr;
     if (lastFrameAt && ++warm > 3) {
@@ -585,7 +687,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     }
     conv.observe(hands);
     const m0 = performance.now();
-    const u = engine.push({ t, hands }, aspect);
+    const u = engine.push({ t, hands }, aspect, angle);
     const m = performance.now() - m0;
     matchMs = matchMs ? matchMs * 0.9 + m * 0.1 : m;
     if (engine.state === 'active' && t - lastRecT >= 1 / REC_FPS - 1e-3 && t - engine.repStartT <= REC_MAX_SEC) {
@@ -595,7 +697,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         t: Math.round((t - engine.repStartT) * 1000) / 1000,
         hands: hands.map((x) => ({ side: x.side, score: Math.round(x.score * 100) / 100, lm: x.lm.map((v) => Math.round(v * 1e4) / 1e4) })),
         s: u.step,
-        e: Math.min(st.end - 1, st.start + u.stepFrame),
+        e: st.end > st.start ? Math.min(st.end - 1, st.start + u.stepFrame) : undefined,
+        a: u.angle && Number.isFinite(u.angle.value) ? Math.round(u.angle.value * 10) / 10 : undefined,
       });
     }
     lastUpdate = u;
@@ -662,6 +765,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       cur.textContent = fmtPct(live);
       cur.style.color = scoreColor(live);
     }
+    const ang = u?.angle;
+    angleRow.hidden = !engine.isAngleStep || done;
+    if (!angleRow.hidden) {
+      const chk = pack.steps[i].angle!;
+      const val = ang && Number.isFinite(ang.value) ? ang.value : NaN;
+      const delta = val - chk.target;
+      angleRow.replaceChildren(
+        h('div', {}, h('div', { class: 'label' }, 'Bend'), h('div', { class: 'co-angle-val num', style: `color:${Number.isFinite(val) ? (ang!.within ? 'var(--good)' : 'var(--attn)') : 'var(--ink-4)'}` }, Number.isFinite(val) ? `${val.toFixed(1)}°` : '—')),
+        h('div', {}, h('div', { class: 'label' }, 'Target'), h('div', { class: 'num' }, `${chk.target}° ±${chk.tol}`)),
+        h('div', {}, h('div', { class: 'label' }, 'Δ'), h('div', { class: 'num' }, Number.isFinite(delta) ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}°` : '—')),
+        h('div', {}, h('div', { class: 'label' }, 'Hold'), h('div', { class: 'num' }, `${((ang?.hold ?? 0) * chk.holdSec).toFixed(1)} / ${chk.holdSec.toFixed(1)} s`)),
+      );
+    }
     totalEl.textContent = engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—';
     const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
     hudL.innerHTML = `${mode === 'camera' ? `<span class="on">● ${phoneStream ? 'PHONE' : 'CAM'}</span>${calPanel ? ' CALIBRATION' : ''}` : mode === 'demo' ? `<span class="on">● DEMO</span> ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
@@ -684,7 +800,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           { 'data-i': i, class: `${isCur ? 'on' : ''} ${i === flash ? 'flash' : ''}` },
           h('td', { class: 'n mono dim' }, String(i + 1).padStart(2, '0')),
           h('td', {}, s.label),
-          h('td', { class: 'n dim' }, `${stepDuration(pack, i).toFixed(1)}s`),
+          h('td', { class: 'n dim' }, s.angle ? `${s.angle.target}°±${s.angle.tol}` : `${stepDuration(pack, i).toFixed(1)}s`),
           scoreCell,
         );
       }),
@@ -733,7 +849,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const v = fitCanvas(overlay, aspect, prefs.mirror);
     const ctx = overlay.getContext('2d')!;
     ctx.clearRect(0, 0, v.w, v.h);
-    const paper = mode !== 'camera';
+    const paper = mode !== 'camera' && !rodDemo;
     ctx.drawImage(
       cachedLayer(paper ? 'coach-paper' : 'coach-cam', v.w, v.h, (c) => {
         if (paper) {
@@ -757,7 +873,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     // ghost
     const pack = P();
     const u = lastUpdate;
-    if (prefs.ghost && engine.state !== 'done') {
+    if (engine.isAngleStep && engine.state !== 'done') {
+      const a = u?.angle;
+      const chk = pack.steps[Math.min(engine.step, pack.steps.length - 1)].angle!;
+      if (lastBend && a) drawBend(ctx, v, { ...lastBend.norm, angle: a.value, target: a.target, tol: a.tol, within: a.within, hold: a.hold });
+      else {
+        ctx.save();
+        ctx.font = `500 ${12 * v.dpr}px "IBM Plex Mono", monospace`;
+        ctx.fillStyle = COLORS.attn;
+        ctx.textAlign = 'center';
+        ctx.fillText(`NO ROD FOUND · TARGET ${chk.target}° ±${chk.tol}`, v.w / 2, v.h - 26 * v.dpr);
+        ctx.restore();
+      }
+    } else if (prefs.ghost && engine.state !== 'done') {
       const gi = u ? u.ghostFrame : pack.steps[0].start;
       const ef = pack.frames[gi];
       if (ef && ef.hands.length) {
@@ -775,9 +903,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     for (const hd of lastHands) {
       drawHand(ctx, hd.lm, v, { color: COLORS.ink, width: 1.8, alpha: 0.95 });
       drawHandBox(ctx, hd, v, COLORS.ink2, `YOUR ${conv.word(hd.side).toUpperCase()}`);
-      if (prefs.labels) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
+      if (prefs.labels && !engine.isAngleStep) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
     }
-    if (lastHands.length === 2) dimension(ctx, v, lastHands, COLORS.attn, 1);
+    if (lastHands.length === 2 && !engine.isAngleStep) dimension(ctx, v, lastHands, COLORS.attn, 1);
     // hands that dropped out: a fading outline where they were last seen (not scored while lost)
     if (lastTrack) {
       for (const side of ['Left', 'Right'] as const) {
@@ -790,7 +918,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         drawHandBox(ctx, last.hand, v, COLORS.attn, st === 'held' ? `${conv.word(side).toUpperCase()} · HELD` : `${conv.word(side).toUpperCase()} · LOST ${gap.toFixed(1)} S`);
       }
     }
-    if (engine.state === 'waiting') {
+    if (engine.state === 'waiting' && !engine.isAngleStep) {
       ctx.save();
       ctx.font = `500 ${12 * v.dpr}px "IBM Plex Mono", monospace`;
       ctx.fillStyle = COLORS.attn;
@@ -837,6 +965,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     );
     const i = Math.min(engine.step, pack.steps.length - 1);
     const s = pack.steps[i];
+    if (s.angle) {
+      drawBendTarget(ctx, v, s.angle.target, s.angle.tol, s.angle.holdSec);
+      expertCap.lastElementChild!.textContent = `Target, step ${i + 1}`;
+      return;
+    }
     const len = s.end - s.start;
     const hold = Math.round(pack.fps * 0.6);
     const k = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (len + hold);

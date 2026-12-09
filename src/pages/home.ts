@@ -1,5 +1,6 @@
 import { PackError, parsePack, uid } from '../core/skillpack';
-import { activePack, allPacks, chooseActive, demoPack } from '../packs';
+import { activePack, allPacks, chooseActive, demoPack, isBuiltIn } from '../packs';
+import { hasAngleSteps } from '../core/skillpack';
 import { deletePack, getPack, savePack } from '../store/db';
 import { download, fmtTime, h, toast } from '../ui/dom';
 
@@ -64,17 +65,17 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const [packs, active] = await Promise.all([allPacks(), activePack()]);
     tableBody.replaceChildren(
       ...packs.map((p, i) => {
-        const isDemo = p.id === demoPack().id;
+        const isDemo = isBuiltIn(p.id);
         const on = p.id === active.id;
         return h(
           'tr',
           { class: on ? 'on' : '' },
           h('td', { class: 'n mono dim' }, String(i + 1).padStart(2, '0')),
-          h('td', {}, h('div', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px' }, isDemo ? 'built-in · synthetic landmarks' : p.source.fileName)),
+          h('td', {}, h('div', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px' }, isDemo ? (hasAngleSteps(p) ? 'built-in · object angle (rod detector)' : 'built-in · synthetic landmarks') : p.source.fileName)),
           h('td', { class: 'n' }, String(p.steps.length)),
           h('td', { class: 'n' }, fmtTime(p.source.durationSec)),
           h('td', { class: 'n' }, String(p.frames.length)),
-          h('td', { class: 'mono dim', style: 'font-size:11px' }, p.source.view.toUpperCase()),
+          h('td', { class: 'mono dim', style: 'font-size:11px' }, hasAngleSteps(p) ? 'ANGLE' : p.source.view.toUpperCase()),
           h(
             'td',
             {},
@@ -115,7 +116,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     try {
       const pack = parsePack(JSON.parse(await f.text()) as unknown);
       // never overwrite the built-in pack or an existing one silently
-      if (pack.id === demoPack().id || (await getPack(pack.id))) {
+      if (isBuiltIn(pack.id) || (await getPack(pack.id))) {
         pack.id = uid();
         pack.name = `${pack.name} (copy)`;
       }

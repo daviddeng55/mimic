@@ -22,22 +22,39 @@ export interface HandFrame {
   hands: HandObs[];
 }
 
+/** An object-angle check: the step is done when the measured bend holds within target ± tol. */
+export interface AngleCheck {
+  /** degrees of bend (0 = straight) */
+  target: number;
+  /** ± degrees */
+  tol: number;
+  /** seconds the angle must be held inside the tolerance */
+  holdSec: number;
+}
+
 export interface Step {
   index: number;
   label: string;
   /** Optional author-written tip spoken when the learner struggles on this step. */
   tip?: string;
-  /** First frame (inclusive). */
+  /** First frame (inclusive). Angle steps without expert frames use start = end. */
   start: number;
   /** Last frame (exclusive). */
   end: number;
+  /** Angle step (object-aware): graded on a measured bend angle instead of hand poses. */
+  angle?: AngleCheck;
+  /** Pose steps: match tolerance, the pose distance that scores 50 % (default 0.3; higher = more lenient). */
+  c50?: number;
+  /** Pose steps: minimum match % for the step to count as done (default 45). */
+  pass?: number;
 }
 
 export type ExpertView = 'facing' | 'pov';
 
 export interface SkillPack {
   format: 'mimic.skillpack';
-  version: 1;
+  /** 1 = v1 (pose steps only); 2 adds angle steps and per-step tolerances */
+  version: 1 | 2;
   id: string;
   name: string;
   description: string;

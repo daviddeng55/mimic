@@ -6,6 +6,7 @@
  * one against the pack as recorded, one against its mirror image — and the coach commits to
  * whichever explains the learner better. `right` / `left` force one of them.
  */
+import type { AngleSample } from './angle';
 import { CoachEngine, type CoachConfig, type CoachEvent, type CoachUpdate } from './coachEngine';
 import { mirrorPack } from './skillpack';
 import type { TipContext } from './tips';
@@ -118,10 +119,14 @@ export class HandedCoach {
     return cb < ca ? 1 : 0;
   }
 
-  push(frame: HandFrame, aspect: number): CoachUpdate {
-    if (this.chosen !== null) return this.engines[this.chosen].push(frame, aspect);
+  get isAngleStep(): boolean {
+    return this.engine.isAngleStep;
+  }
+
+  push(frame: HandFrame, aspect: number, angle?: AngleSample | null): CoachUpdate {
+    if (this.chosen !== null) return this.engines[this.chosen].push(frame, aspect, angle);
     const lead = this.leader();
-    const us = this.engines.map((e) => e.push(frame, aspect));
+    const us = this.engines.map((e) => e.push(frame, aspect, angle));
     const finished = us.findIndex((u) => u.events.some((ev) => (ev.type === 'step-complete' || ev.type === 'step-timeout') && ev.result.index === 0));
     const e0 = this.engines[0];
     const timeUp = e0.state === 'active' && frame.t - e0.repStartT >= this.decideAfter;
