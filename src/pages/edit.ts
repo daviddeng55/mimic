@@ -11,7 +11,7 @@ import type { SkillPack, Step } from '../core/types';
 import { activePack, allPacks, chooseActive, isBuiltIn } from '../packs';
 import { getPack, savePack } from '../store/db';
 import { download, fmtTime, h, segButtons, toast } from '../ui/dom';
-import { COLORS, drawGrid, drawHand, fitCanvas, MONO, tag } from '../ui/draw';
+import { COLORS, drawGrid, drawRulers, drawHand, fitCanvas, MONO, tag } from '../ui/draw';
 import { drawBendTarget } from '../ui/drawAngle';
 
 const HANDLE_PX = 7;
@@ -457,6 +457,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     ctx.fillStyle = COLORS.paper;
     ctx.fillRect(0, 0, vw.w, vw.h);
     drawGrid(ctx, vw, 24);
+    drawRulers(ctx, { ...vw, mirror: false });
     const s = p.steps[sel];
     if (!p.frames.length || (s && s.angle && s.end <= s.start)) {
       if (s?.angle) drawBendTarget(ctx, vw, s.angle.target, s.angle.tol, s.angle.holdSec);

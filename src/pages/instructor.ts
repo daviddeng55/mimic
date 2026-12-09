@@ -10,7 +10,7 @@ import type { Rep, SkillPack } from '../core/types';
 import { allPacks, demoPack, ROD_PACK } from '../packs';
 import { clearSampleData, getPrefs, listReps, saveSampleData } from '../store/db';
 import { download, fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
-import { COLORS, drawGrid, drawHand, fitCanvas, tag } from '../ui/draw';
+import { COLORS, drawGrid, drawHand, drawRulers, fitCanvas, tag } from '../ui/draw';
 import { drawBend } from '../ui/drawAngle';
 import { rampColor, rampInk, rampLegend } from '../ui/ramp';
 
@@ -221,7 +221,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   function failChart(s: Summary): HTMLElement {
-    const max = Math.max(0.25, ...s.steps.map((x) => x.failRate));
+    // round the scale up to a multiple of 20 % so the ticks (0, half, full) read as whole numbers
+    const max = Math.min(1, Math.max(0.2, Math.ceil(Math.max(...s.steps.map((x) => x.failRate)) * 5) / 5));
     return h(
       'section',
       { class: 'frame' },
@@ -241,6 +242,16 @@ export async function mount(root: HTMLElement): Promise<() => void> {
             h('span', { class: 'mono dim', role: 'cell', style: 'font-size:11px' }, `${st.fails}/${st.attempts}`),
           );
         }),
+        // scale: a dimension line under the bars, in fail-rate percent
+        h(
+          'div',
+          { class: 'in-bar in-bar-axis', 'aria-hidden': 'true' },
+          h('span'),
+          h('span'),
+          h('span', { class: 'in-axis' }, ...[0, 0.5, 1].map((k) => h('span', { style: `left:${k * 100}%` }, `${Math.round(k * max * 100)}`))),
+          h('span', { class: 'mono dim', style: 'font-size:10px;text-align:right' }, '%'),
+          h('span'),
+        ),
       ),
     );
   }
@@ -459,6 +470,32 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     ghostChk.addEventListener('change', () => ((ghostOn = ghostChk.checked), draw()));
     const stepsBody = h('tbody');
     const closeBtn = h('button', { class: 'btn small', 'aria-label': 'Close replay' }, 'Close ✕');
+    // where each step sits in the rep, drawn like a dimension chain; click a segment to jump there
+    const spans: { s: number; t0: number; t1: number }[] = [];
+    for (const f of frames) {
+      const last = spans[spans.length - 1];
+      if (last && last.s === (f.s ?? 0)) last.t1 = f.t;
+      else spans.push({ s: f.s ?? 0, t0: f.t, t1: f.t });
+    }
+    const stepStrip = h(
+      'div',
+      { class: 'in-strip' },
+      ...spans.map((sp, k) => {
+        const end = spans[k + 1]?.t0 ?? dur;
+        const st = r.steps.find((x) => x.index === sp.s);
+        const seg = h(
+          'button',
+          { class: 'in-strip-seg', 'data-s': sp.s, style: `flex:${Math.max(0.001, end - sp.t0)}`, title: `Step ${sp.s + 1}: ${(end - sp.t0).toFixed(1)} s${st ? ` · ${fmtPct(st.score)} %` : ''}` },
+          h('span', { class: 'mono' }, `S${sp.s + 1}`),
+          h('span', { class: 'mono dim' }, `${(end - sp.t0).toFixed(1)}s`),
+        );
+        seg.addEventListener('click', () => {
+          t = sp.t0;
+          draw();
+        });
+        return seg;
+      }),
+    );
     const steps = (pack?.steps ?? []).length ? pack!.steps.map((s) => s.label) : [...new Set(r.steps.map((s) => s.label))];
     stepsBody.replaceChildren(
       ...steps.map((label, i) => {
@@ -490,6 +527,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           !pack ? h('div', { class: 'note' }, 'The pack for this rep was deleted, so there is no expert ghost.') : null,
         ),
       ),
+      stepStrip,
       h('div', { class: 'row in-replay-controls' }, playBtn, scrub, timeEl, speedSeg.el, h('label', { class: 'check' }, ghostChk, h('span', {}, 'Ghost'))),
     );
     document.body.append(dlg);
@@ -516,6 +554,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       ctx.fillStyle = COLORS.paper;
       ctx.fillRect(0, 0, v.w, v.h);
       drawGrid(ctx, v, 24);
+      drawRulers(ctx, { ...v, mirror: false });
       const si = f.s ?? 0;
       const step = pack?.steps[si];
       if (ghostOn && pack && f.e !== undefined && pack.frames[f.e]) {
@@ -541,6 +580,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       tag(ctx, { ...v, mirror: false }, 10 * v.dpr, 20 * v.dpr, `STEP ${si + 1} · ${label.toUpperCase()}`, COLORS.expert, 10);
       if (!f.hands.length && !(step?.angle && f.a !== undefined)) tag(ctx, { ...v, mirror: false }, 10 * v.dpr, v.h - 14 * v.dpr, 'NO HANDS IN VIEW', COLORS.attn, 10);
       stepsBody.querySelectorAll('tr').forEach((tr) => tr.classList.toggle('on', Number(tr.getAttribute('data-i')) === si));
+      stepStrip.querySelectorAll<HTMLElement>('.in-strip-seg').forEach((el) => el.classList.toggle('on', Number(el.dataset.s) === si));
       timeEl.textContent = `${t.toFixed(1)} / ${dur.toFixed(1)} s`;
       scrub.value = String(Math.round(t * 100));
     }

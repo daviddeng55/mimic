@@ -87,3 +87,27 @@ phone fixes with two pages streaming over real WebRTC (Chrome fake camera).
 | R2.6 | L | Phone | The phone page lost its MIMIC header below 640 px (it shared the laptop's hide rule); before streaming, an empty status bar and a blank box showed. | Own header class; the status bar appears only once the laptop sends a status; the stage says CAMERA OFF until the camera runs. |
 | R2.7 | L | Index | Angle-only packs showed "0:00.0 · 0 frames"; there was no way from the pack list to the editor. | "—" for packs without expert motion; an **Edit** button per pack. |
 | R2.8 | L | Demo | DEMO.md said to pick the *sloppy* learner to show a tip, but sloppy scores 83 and never triggers one. | Script now uses *wrong* (tips within ~5 s, measured: "Bring your hands closer together."). |
+
+## R3 — Design (blueprint style)
+
+Checked every v2 surface against the v1 rules: thin lines, graph-paper grid, measurements
+and dimension lines, mono labels, no rounded cards, no shadows, no decorative gradients, no
+centred hero. `grep` finds no `border-radius` or `box-shadow` in v2 CSS; the only gradients
+are graph-paper grids and the hatch pattern.
+
+| # | Sev | Area | Issue | Fix |
+|---|-----|------|-------|-----|
+| R3.1 | M | Instructor | The fail-rate bars had no scale: a "long" bar could mean 5 % or 90 %. | A dimension line under the bars with ticks at 0, half and full scale; the scale rounds up to a multiple of 20 % so ticks read as whole numbers (0 · 10 · 20). |
+| R3.2 | M | Instructor | The replay showed *where* the hands went but not *how long* each step took, which is the first thing an instructor wants. | A dimension chain under the replay stage: one segment per step, its width the time spent, labelled `S4 … 12.0s`; the current step is ruled in cyan and a click jumps there. Ben's granny-knot rep reads at a glance (S4 12 s, the others 2–3 s). |
+| R3.3 | L | Editor / Instructor | The editor preview and the replay canvas lacked the edge rulers of the coach stage, so the three hand views looked like different apps. | All three draw the same rulers (0.25 / 0.50 / 0.75 marks) over the grid. |
+| R3.4 | L | Phone | The phone's status bar used a fade-to-black gradient. | Solid paper-tone band with a 1 px rule, like the coach HUD. |
+| R3.5 | L | Onboarding | The first-run dialog needed to read as a drawing sheet, not a marketing modal. | Graph-paper background, mono header with a sheet counter (`01 / 03`), choices as lettered schedule rows (A/B/C) with ruled separators, left-aligned copy. |
+
+### Known limits after the v2 passes (see README)
+
+- No test used real hands, a real phone or a real rod: all v2 verification is synthetic
+  (fixtures, rendered rod images, Chrome's fake camera streamed over real WebRTC).
+- The phone link needs both devices on one LAN segment without client isolation; there is no
+  STUN/TURN by design (nothing leaves the network).
+- `npm run phone` uses a self-signed certificate: each phone must accept a browser warning once.
+- Thick pipes under ~15° bend can read as straight; the rod detector expects a single dominant rod.
