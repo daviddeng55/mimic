@@ -100,8 +100,12 @@ are graph-paper grids and the hatch pattern.
 | R3.1 | M | Instructor | The fail-rate bars had no scale: a "long" bar could mean 5 % or 90 %. | A dimension line under the bars with ticks at 0, half and full scale; the scale rounds up to a multiple of 20 % so ticks read as whole numbers (0 · 10 · 20). |
 | R3.2 | M | Instructor | The replay showed *where* the hands went but not *how long* each step took, which is the first thing an instructor wants. | A dimension chain under the replay stage: one segment per step, its width the time spent, labelled `S4 … 12.0s`; the current step is ruled in cyan and a click jumps there. Ben's granny-knot rep reads at a glance (S4 12 s, the others 2–3 s). |
 | R3.3 | L | Editor / Instructor | The editor preview and the replay canvas lacked the edge rulers of the coach stage, so the three hand views looked like different apps. | All three draw the same rulers (0.25 / 0.50 / 0.75 marks) over the grid. |
-| R3.4 | L | Phone | The phone's status bar used a fade-to-black gradient. | Solid paper-tone band with a 1 px rule, like the coach HUD. |
-| R3.5 | L | Onboarding | The first-run dialog needed to read as a drawing sheet, not a marketing modal. | Graph-paper background, mono header with a sheet counter (`01 / 03`), choices as lettered schedule rows (A/B/C) with ruled separators, left-aligned copy. |
+
+Checked and already compliant (built that way during V4 / V7, listed so the check is on record):
+the phone's status band is a solid paper-tone band with a 1 px rule (the first draft's
+fade-to-black gradient was replaced before V4 was committed); the first-run dialog is a sheet
+(graph-paper background, mono header with a `01 / 03` counter, lettered A/B/C schedule rows,
+left-aligned copy), not a marketing modal.
 
 ### Known limits after the v2 passes (see README)
 
