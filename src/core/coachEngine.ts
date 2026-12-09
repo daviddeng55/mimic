@@ -1,0 +1,276 @@
+/**
+ * The live coaching state machine. Feed it learner frames; it tracks which expert step the
+ * learner is on, how far into the step they are (streaming DTW), live and final match %,
+ * and when to offer a tip.
+ */
+import { FEAT_DIM, frameDistance, frameFeatures, meanFeatures } from './features';
+import { StreamingDTW, type StreamState } from './dtw';
+import { costToScore, DEFAULT_C50, weightedTotal } from './scoring';
+import { packAspect, stepDuration } from './skillpack';
+import { bestTip, type Diagnosis, type TipContext } from './tips';
+import type { HandFrame, SkillPack, StepResult } from './types';
+
+export interface CoachConfig {
+  c50: number;
+  /** progress (0..1) at which a step counts as performed */
+  completeProgress: number;
+  /** consecutive frames at the end before completing */
+  holdFrames: number;
+  /** a step cannot complete faster than this fraction of the expert's duration */
+  minStepFrac: number;
+  /** live score below which the learner is "off" */
+  tipScore: number;
+  tipHoldSec: number;
+  tipCooldownSec: number;
+  /** give up on a step after max(timeoutMinSec, timeoutFactor × expert duration) */
+  timeoutFactor: number;
+  timeoutMinSec: number;
+  /** ghost runs this far (s) ahead of the learner so it shows what comes next */
+  ghostLeadSec: number;
+  /** smoothing of the live score (EMA weight of the newest frame) */
+  liveAlpha: number;
+}
+
+export const DEFAULT_COACH: CoachConfig = {
+  c50: DEFAULT_C50,
+  completeProgress: 0.92,
+  holdFrames: 3,
+  minStepFrac: 0.4,
+  tipScore: 55,
+  tipHoldSec: 1.2,
+  tipCooldownSec: 7,
+  timeoutFactor: 5,
+  timeoutMinSec: 12,
+  ghostLeadSec: 0.3,
+  liveAlpha: 0.15,
+};
+
+export type CoachEvent =
+  | { type: 'rep-start' }
+  | { type: 'step-complete'; result: StepResult }
+  | { type: 'step-timeout'; result: StepResult }
+  | { type: 'rep-complete'; total: number; results: StepResult[] }
+  | { type: 'tip'; tip: Diagnosis; step: number };
+
+export interface CoachUpdate {
+  step: number;
+  /** expert frame index within the step */
+  stepFrame: number;
+  /** absolute expert frame to draw as the ghost */
+  ghostFrame: number;
+  progress: number;
+  /** 0..100, smoothed */
+  live: number;
+  /** 0..100 if the step ended now */
+  stepScore: number;
+  handsVisible: number;
+  events: CoachEvent[];
+  dtw: StreamState | null;
+}
+
+const RING = 20;
+
+export class CoachEngine {
+  readonly cfg: CoachConfig;
+  readonly expert: Float32Array[][];
+  readonly results: StepResult[] = [];
+  state: 'waiting' | 'active' | 'done' = 'waiting';
+  step = 0;
+  repStartT = 0;
+  lastT = 0;
+  tipCtx: TipContext = {};
+
+  private dtw!: StreamingDTW<Float32Array>;
+  private stepStartT = 0;
+  private endFrames = 0;
+  private bestFull = Infinity;
+  private liveCost = NaN;
+  private lowSince = -1;
+  private lastTipAt = -Infinity;
+  private lastTipKey: string | undefined;
+  private ringU: Float32Array[] = [];
+  private ringE: Int32Array = new Int32Array(RING);
+  private ringN = 0;
+  private ringPos = 0;
+  private seenHands = 0;
+  private feat = new Float32Array(FEAT_DIM);
+
+  constructor(
+    readonly pack: SkillPack,
+    cfg: Partial<CoachConfig> = {},
+  ) {
+    this.cfg = { ...DEFAULT_COACH, c50: pack.scoring?.c50 ?? DEFAULT_C50, ...cfg };
+    const aspect = packAspect(pack);
+    const opts = { aspect, view: pack.source.view };
+    this.expert = pack.steps.map((s) => pack.frames.slice(s.start, s.end).map((f) => frameFeatures(f, opts)));
+    for (let i = 0; i < RING; i++) this.ringU.push(new Float32Array(FEAT_DIM));
+    this.beginStep(0, 0);
+  }
+
+  get stepCount(): number {
+    return this.pack.steps.length;
+  }
+
+  private beginStep(i: number, t: number): void {
+    this.step = i;
+    this.stepStartT = t;
+    this.endFrames = 0;
+    this.bestFull = Infinity;
+    this.liveCost = NaN;
+    this.lowSince = -1;
+    this.ringN = 0;
+    if (i < this.expert.length) this.dtw = new StreamingDTW(this.expert[i], frameDistance);
+  }
+
+  reset(): void {
+    this.results.length = 0;
+    this.state = 'waiting';
+    this.seenHands = 0;
+    this.lastTipAt = -Infinity;
+    this.lastTipKey = undefined;
+    this.beginStep(0, 0);
+  }
+
+  private finishStep(t: number, completed: boolean, events: CoachEvent[]): void {
+    const s = this.pack.steps[this.step];
+    const result: StepResult = {
+      index: this.step,
+      label: s.label,
+      score: Math.round(costToScore(this.bestFull, this.cfg.c50) * 10) / 10,
+      durationSec: Math.max(0, t - this.stepStartT),
+      completed,
+    };
+    this.results.push(result);
+    events.push({ type: completed ? 'step-complete' : 'step-timeout', result });
+    if (this.step + 1 >= this.stepCount) {
+      this.state = 'done';
+      events.push({ type: 'rep-complete', total: this.total(), results: [...this.results] });
+    } else this.beginStep(this.step + 1, t);
+  }
+
+  /** Skip the current step (learner pressed "next"). */
+  skip(): CoachEvent[] {
+    const events: CoachEvent[] = [];
+    if (this.state === 'done') return events;
+    if (this.state === 'waiting') {
+      this.state = 'active';
+      this.repStartT = this.lastT;
+    }
+    this.finishStep(this.lastT, false, events);
+    return events;
+  }
+
+  /** Duration-weighted total over all steps (unfinished steps count as 0). */
+  total(): number {
+    const scores = this.pack.steps.map((_, i) => this.results.find((r) => r.index === i)?.score ?? 0);
+    const weights = this.pack.steps.map((_, i) => stepDuration(this.pack, i));
+    return Math.round(weightedTotal(scores, weights) * 10) / 10;
+  }
+
+  /** Mean score of the steps finished so far (for display mid-rep). */
+  runningTotal(): number {
+    if (!this.results.length) return 0;
+    const weights = this.results.map((r) => stepDuration(this.pack, r.index));
+    return Math.round(weightedTotal(this.results.map((r) => r.score), weights) * 10) / 10;
+  }
+
+  push(frame: HandFrame, aspect: number): CoachUpdate {
+    const events: CoachEvent[] = [];
+    const t = frame.t;
+    this.lastT = t;
+    const handsVisible = frame.hands.length;
+    const idle: CoachUpdate = { step: this.step, stepFrame: 0, ghostFrame: this.ghostAbs(0), progress: 0, live: 0, stepScore: 0, handsVisible, events, dtw: null };
+    if (this.state === 'done') return { ...idle, step: this.stepCount - 1, progress: 1 };
+
+    if (this.state === 'waiting') {
+      this.seenHands = handsVisible ? this.seenHands + 1 : 0;
+      if (this.seenHands < 3) return idle;
+      this.state = 'active';
+      this.repStartT = t;
+      this.stepStartT = t;
+      this.lastTipAt = t; // give the learner a moment before the first tip
+      events.push({ type: 'rep-start' });
+    }
+
+    const f = frameFeatures(frame, { aspect, view: 'facing' }, this.feat);
+    const st = this.dtw.push(f);
+    const m = this.dtw.length;
+
+    // live score: smoothed local distance to the aligned expert frame
+    this.liveCost = Number.isNaN(this.liveCost) ? st.local : this.liveCost + this.cfg.liveAlpha * (st.local - this.liveCost);
+    const live = costToScore(this.liveCost, this.cfg.c50);
+
+    // remember recent frames for tips
+    this.ringU[this.ringPos].set(f);
+    this.ringE[this.ringPos] = st.index;
+    this.ringPos = (this.ringPos + 1) % RING;
+    this.ringN = Math.min(RING, this.ringN + 1);
+
+    const elapsed = t - this.stepStartT;
+    const expertDur = stepDuration(this.pack, this.step);
+    const atEnd = st.progress >= this.cfg.completeProgress && elapsed >= this.cfg.minStepFrac * expertDur;
+    if (atEnd) {
+      this.endFrames++;
+      if (st.fullCost < this.bestFull) this.bestFull = st.fullCost;
+    } else this.endFrames = 0;
+    const stepScore = costToScore(Math.min(this.bestFull, st.fullCost), this.cfg.c50);
+
+    const update: CoachUpdate = {
+      step: this.step,
+      stepFrame: st.index,
+      ghostFrame: this.ghostAbs(st.index),
+      progress: st.progress,
+      live,
+      stepScore,
+      handsVisible,
+      events,
+      dtw: st,
+    };
+
+    if (this.endFrames >= this.cfg.holdFrames) {
+      this.finishStep(t, true, events);
+      return update;
+    }
+    if (elapsed > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
+      if (!Number.isFinite(this.bestFull)) this.bestFull = Math.min(st.fullCost, this.dtw.meanCost(m - 1));
+      this.finishStep(t, false, events);
+      return update;
+    }
+
+    // tips
+    if (live < this.cfg.tipScore) {
+      if (this.lowSince < 0) this.lowSince = t;
+      if (t - this.lowSince >= this.cfg.tipHoldSec && t - this.lastTipAt >= this.cfg.tipCooldownSec && this.ringN >= 5) {
+        const tip = this.diagnoseRecent();
+        if (tip) {
+          this.lastTipAt = t;
+          this.lastTipKey = tip.key;
+          events.push({ type: 'tip', tip, step: this.step });
+        }
+      }
+    } else this.lowSince = -1;
+
+    return update;
+  }
+
+  private ghostAbs(stepFrame: number): number {
+    const s = this.pack.steps[Math.min(this.step, this.stepCount - 1)];
+    const lead = Math.round(this.cfg.ghostLeadSec * this.pack.fps);
+    return Math.min(s.end - 1, s.start + stepFrame + lead);
+  }
+
+  private diagnoseRecent(): Diagnosis | null {
+    const us: Float32Array[] = [];
+    const es: Float32Array[] = [];
+    const ex = this.expert[this.step];
+    for (let k = 0; k < this.ringN; k++) {
+      const i = (this.ringPos - 1 - k + RING) % RING;
+      us.push(this.ringU[i]);
+      es.push(ex[Math.min(ex.length - 1, this.ringE[i])]);
+    }
+    const tip = bestTip(meanFeatures(us), meanFeatures(es), this.tipCtx, this.lastTipKey);
+    if (tip) return tip;
+    const authored = this.pack.steps[this.step].tip;
+    return authored ? { key: `step-${this.step}`, text: authored, severity: 1 } : null;
+  }
+}
