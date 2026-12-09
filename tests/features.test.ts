@@ -59,12 +59,17 @@ describe('features', () => {
     }
   });
 
-  it('penalises a missing hand', () => {
+  it('penalises a hand the learner hides, not one the expert hides', () => {
     const both = frameFeatures(two(pose({ x: 0.6 }), pose({ x: 1.1 })), { aspect: 16 / 9 });
     const one = frameFeatures(frame(pose({ x: 0.6 })), { aspect: 16 / 9 });
-    expect(frameDistance(both, one)).toBeGreaterThan(0.4);
+    // learner = one hand, expert = both: the learner is missing a hand
+    expect(frameDistance(one, both)).toBeGreaterThan(0.4);
+    // learner = both, expert = one (other hand occluded in the video): unknown, not wrong
+    expect(frameDistance(both, one)).toBeLessThan(1e-4);
     const none = frameFeatures({ t: 0, hands: [] }, { aspect: 1 });
     expect(frameDistance(none, none)).toBe(0);
+    // an empty expert frame is neutral, not free
+    expect(frameDistance(both, none)).toBeCloseTo(0.3);
   });
 
   it('meanFeatures averages hands only where present', () => {

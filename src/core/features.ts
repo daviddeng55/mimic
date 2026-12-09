@@ -183,9 +183,11 @@ export interface DistanceWeights {
   interCap: number;
   /** palm units → distance units for the inter-hand term */
   interScale: number;
+  /** cost when the expert frame shows no hands at all */
+  unknown: number;
 }
 
-export const DEFAULT_WEIGHTS: DistanceWeights = { pos: 1, ang: 1, inter: 0.7, z: 0.5, missing: 0.9, interCap: 4, interScale: 0.5 };
+export const DEFAULT_WEIGHTS: DistanceWeights = { pos: 1, ang: 1, inter: 0.7, z: 0.5, missing: 0.9, interCap: 4, interScale: 0.5, unknown: 0.3 };
 
 /** Mean per-joint position error (palm units) between two hands' feature blocks. */
 export function handPosError(a: Float32Array, b: Float32Array, off: number, z = DEFAULT_WEIGHTS.z): number {
@@ -209,8 +211,12 @@ export function handAngError(a: Float32Array, b: Float32Array, off: number): num
 }
 
 /**
- * Distance between two frames' features. ≈0 for the same pose, ≈0.1 for MediaPipe
- * jitter, ≥0.5 for clearly different poses.
+ * Distance between a learner frame `a` and a reference (expert) frame `b`. ≈0 for the same
+ * pose, ≈0.1 for MediaPipe jitter, ≥0.5 for clearly different poses.
+ *
+ * Asymmetric on purpose: a hand missing from the *expert* frame is unknown (usually occluded
+ * by the rope or the other hand in the video), so the learner is not penalised for showing
+ * it; a hand the expert shows but the learner does not is penalised.
  *
  * Per-hand terms (and the inter-hand term) are combined as a weighted RMS rather than a
  * mean, so one badly wrong hand cannot hide behind one perfect hand.
@@ -227,7 +233,7 @@ export function frameDistance(a: Float32Array, b: Float32Array, w: DistanceWeigh
       const t = (w.pos * handPosError(a, b, off, w.z) + w.ang * handAngError(a, b, off)) / wh;
       sum += wh * t * t;
       wsum += wh;
-    } else if (pa !== pb) {
+    } else if (pb && !pa) {
       sum += wh * w.missing * w.missing;
       wsum += wh;
     }
@@ -240,7 +246,10 @@ export function frameDistance(a: Float32Array, b: Float32Array, w: DistanceWeigh
     sum += w.inter * t * t;
     wsum += w.inter;
   }
-  return wsum > 0 ? Math.sqrt(sum / wsum) : 0;
+  if (wsum > 0) return Math.sqrt(sum / wsum);
+  // Nothing comparable. If the expert frame is empty but the learner is there, return a
+  // neutral cost so DTW neither rushes into nor avoids these frames.
+  return a[OFF_MASK] > 0.5 || a[OFF_MASK + 1] > 0.5 ? w.unknown : 0;
 }
 
 /** Element-wise mean of feature vectors (mask entries become presence fractions). */

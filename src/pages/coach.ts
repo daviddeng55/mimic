@@ -291,7 +291,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   function makeDemo(): { frames: HandFrame[]; aspect: number } {
     const seed = 1 + Math.floor(Math.random() * 1000);
     if (base.source.synthetic && base.id.startsWith('demo-')) {
-      const frames = learnerFixture(demoKind, seed).frames;
+      // a bit larger than the expert so the demo reads like someone close to a laptop camera
+      const frames = learnerFixture(demoKind, seed, { scale: 1.45 }).frames;
       return { frames: prefs.leftHanded ? mirrorFrames(frames) : frames, aspect: 4 / 3 };
     }
     const a = packAspect(pack);
@@ -641,6 +642,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   function dimension(ctx: CanvasRenderingContext2D, v: View, hands: HandObs[], color: string, side: 1 | -1): void {
     const [a, b] = hands;
     const pu = interWristPU(a, b, aspect);
+    if (pu < 1.6) return; // hands overlapping: a dimension line would only add clutter
     const pa = px(v, a.lm[0], a.lm[1]);
     const pb = px(v, b.lm[0], b.lm[1]);
     const [l, r] = pa[0] < pb[0] ? [pa, pb] : [pb, pa];

@@ -154,3 +154,20 @@ describe('left-handed mode (mirrored expert)', () => {
     expect(plain).toBeLessThan(mirrored - 25);
   });
 });
+
+describe('expert occlusion', () => {
+  it('a good learner is not penalised for hands the expert video lost', () => {
+    // knock the left hand out of the expert recording for 1 s out of every 3 s
+    const occluded = { ...pack, frames: pack.frames.map((f) => (f.t % 3 < 1 ? { ...f, hands: f.hands.filter((h) => h.side !== 'Left') } : f)) };
+    const lf = learnerFixture('good', 8).frames;
+    const score = (p: typeof pack) => {
+      const e = new CoachEngine(p);
+      lf.forEach((f) => e.push(f, 4 / 3));
+      const last = lf[lf.length - 1];
+      for (let t = last.t; e.state !== 'done' && t < last.t + 60; t += 1 / 30) e.push({ t, hands: last.hands }, 4 / 3);
+      return e.total();
+    };
+    expect(score(occluded)).toBeGreaterThan(score(pack) - 5);
+  });
+});
+

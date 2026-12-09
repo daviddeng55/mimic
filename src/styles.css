@@ -147,6 +147,10 @@ a {
   position: relative;
 }
 
+.tab {
+  white-space: nowrap;
+}
+
 .tab .no {
   font: 500 10px var(--mono);
   color: var(--ink-4);
@@ -820,6 +824,10 @@ table.spec {
   height: fit-content;
 }
 
+.procedure li p {
+  margin: 2px 0 0;
+}
+
 .procedure li b {
   color: var(--ink);
   font-weight: 600;
@@ -827,7 +835,7 @@ table.spec {
   letter-spacing: 0.06em;
 }
 
-.procedure li > div {
+.procedure li > div + div {
   margin-top: 8px;
 }
 
@@ -1380,4 +1388,36 @@ table.spec {
   border: 1px solid var(--line-2);
   padding: 0 4px;
   align-self: center;
+}
+
+.co-expert {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+@media (max-width: 1000px) {
+  .top-meta {
+    display: none;
+  }
+  .topbar {
+    grid-template-columns: auto 1fr;
+  }
+  .tab {
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .brand-name {
+    display: none;
+  }
+  .tab .no {
+    display: none;
+  }
+  .page {
+    padding: 16px 12px 22px;
+  }
+  .title-block > div:nth-child(n + 4) {
+    display: none;
+  }
 }

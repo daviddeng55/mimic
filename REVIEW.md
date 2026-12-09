@@ -33,3 +33,21 @@ Severity: **H** = wrong results or broken flow, **M** = noticeable quality or pe
 | 2.4 | L | Perf | `StreamingDTW.push` created a closure per reference frame per camera frame (≈ 40 allocations/frame). | Hot loop inlined. Whole `CoachEngine.push` measured at ~4 µs/frame, against MediaPipe's ~10–20 ms: matching is < 0.1 % of the 33 ms budget. |
 | 2.5 | L | UX | Extractor said "no pauses found — lower the sensitivity" when the real problem was no hands detected; playhead was left at the end after extraction; no hint that clicking the stage plays the video. | Specific empty-state message, playhead rewinds, HUD shows "click to play/pause". Verified end-to-end with a generated WebM in headless Chrome (GPU delegate, 60 frames). |
 | 2.6 | L | A11y | Canvases had no text alternative; G / V / Esc shortcuts were undiscoverable. | `role="img"` + labels on canvases; key badges on toggles; Esc stops the session. |
+
+## Pass 3
+
+| # | Sev | Area | Issue | Fix |
+|---|-----|------|-------|-----|
+| 3.1 | H | Accuracy | **Learners were penalised for the expert's occlusions.** When a hand vanishes from the tutorial for more than the 0.2 s gap-fill (the rope or the other hand covers it), the distance treated "expert has no left hand" as ground truth and charged a learner who correctly showed theirs the full missing-hand cost. The expert frame is the reference, so a missing hand there means *unknown*. | `frameDistance(learner, expert)` is now asymmetric: only a hand the expert shows and the learner hides is penalised. Expert frames with no hands at all return a neutral 0.3 so DTW neither rushes into nor avoids them. Test: knocking the expert's left hand out for 1 s in every 3 s costs a good learner < 5 points. |
+| 3.2 | M | UI | Dimension lines and angle labels piled on top of each other while the hands cross (most of the knot). | Wrist-to-wrist dimension lines are hidden under 1.6 palm units; angle labels already hide on small hands. |
+| 3.3 | M | UI | At ≤ 1000 px the top bar wrapped ("REP / LOG", pack name in three lines). | Tabs never wrap; the pack/locality meta hides below 1000 px; brand text, sheet numbers and part of the title block hide below 640 px. |
+| 3.4 | L | UI | Procedure list on the index sheet broke its text flow: the bold step name and the sentence after it landed in separate grid cells, so copy started mid-sentence ("— follow the cyan…"). | Each item is a heading + sentence block; copy rewritten as full sentences. |
+| 3.5 | L | UI | In the single-column layout the expert inset stretched to full width (~700 px tall). | Inset capped at 460 px wide. |
+| 3.6 | L | Demo | The synthetic demo learner was small in the 4:3 frame, hiding the angle labels. | Demo learner rendered at 1.45× (like someone near a laptop camera). |
+
+### Known limits after three passes (not fixed; see README)
+
+- MediaPipe runs on the main thread. Detection is ~10–20 ms on a laptop GPU, matching ~4 µs, so 30 fps holds, but a slow GPU or the CPU fallback will drop frames. Moving detection into a worker is the next perf step.
+- Score calibration (`c50 = 0.3`) comes from the synthetic fixture. Real MediaPipe noise and person-to-person anatomy will lower scores for good performances somewhat; packs can override `scoring.c50`.
+- Extraction seeks frame by frame: robust but ~2–4× slower than real time.
+- Headless verification covered the camera path with Chrome's fake device (MediaPipe loads locally, GPU delegate, ~12 ms detection, no network requests) and the extractor with a generated WebM; no test used real hands.
