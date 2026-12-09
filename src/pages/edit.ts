@@ -15,6 +15,7 @@ import { COLORS, drawGrid, drawHand, fitCanvas, MONO, tag } from '../ui/draw';
 import { drawBendTarget } from '../ui/drawAngle';
 
 const HANDLE_PX = 7;
+const DRAFT_KEY = 'mimic.editDraft';
 
 function clone(p: SkillPack): SkillPack {
   return JSON.parse(JSON.stringify(p)) as SkillPack;
@@ -303,7 +304,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         'div',
         { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'btn small', disabled: readOnly || !pose, title: 'Split this step at the playhead', onclick: () => doSplit() }, 'Split at playhead'),
-        h('button', { class: 'btn small', disabled: readOnly || sel >= p.steps.length - 1, onclick: () => setSteps(mergeNext(p.steps, sel)) }, 'Merge ↓'),
+        h('button', { class: 'btn small', disabled: readOnly || !pose || !p.steps[sel + 1] || !!(p.steps[sel + 1].angle && p.steps[sel + 1].end <= p.steps[sel + 1].start), title: 'Merge with the next pose step', onclick: () => setSteps(mergeNext(p.steps, sel)) }, 'Merge ↓'),
         h('button', { class: 'btn small', disabled: readOnly || sel === 0, title: 'Move up (angle steps)', onclick: () => moveIdx(-1) }, '↑'),
         h('button', { class: 'btn small', disabled: readOnly || sel >= p.steps.length - 1, title: 'Move down (angle steps)', onclick: () => moveIdx(1) }, '↓'),
         h('button', { class: 'btn small danger', disabled: readOnly || p.steps.length <= 1, onclick: () => setSteps(deleteStep(p.steps, sel)) }, 'Delete'),
@@ -661,9 +662,23 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     timeline,
   );
   load(p);
+  // unsaved edits survive switching sheets (the router cannot stop a tab change)
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as { saved: string; pack: SkillPack } | null;
+    if (d && (!wanted || wanted === d.pack.id)) {
+      load(d.pack, false);
+      saved = d.saved;
+      changed();
+      toast('Restored your unsaved edits.');
+    }
+  } catch {
+    /* no draft */
+  }
+  sessionStorage.removeItem(DRAFT_KEY);
   await fillPacks();
 
   return () => {
+    if (dirty()) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ saved, pack: p }));
     playing = false;
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', onResize);

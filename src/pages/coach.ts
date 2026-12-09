@@ -60,6 +60,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let stream: MediaStream | null = null;
   let phoneStream: MediaStream | null = null;
   let receiver: PhoneReceiver | null = null;
+  let phoneWatch = 0;
+  let lastFrameWall = 0;
   let lastPhoneStatus = 0;
   let tracker: HandTracker | null = null;
   let vfcHandle = 0;
@@ -348,6 +350,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       empty.hidden = true;
       qrPanel.hidden = true;
       video.hidden = false;
+      if (src) {
+        // a phone that vanishes (page closed, screen locked, Wi-Fi gone) stops sending frames long
+        // before WebRTC reports a failure: treat 3 s without a frame as lost
+        lastFrameWall = performance.now();
+        const rx = receiver;
+        phoneWatch = window.setInterval(() => {
+          if (mode !== 'camera' || receiver !== rx || !rx) return;
+          if (performance.now() - lastFrameWall > 3000) {
+            toast('Lost the phone camera. Waiting for it to reconnect on the same code.', 'err', 6000);
+            void startPhone(rx.room);
+          }
+        }, 1000);
+      }
       beginSession();
       scheduleCamera();
     } catch (e) {
@@ -368,12 +383,14 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- phone camera (WebRTC over the LAN)
   phoneBtn.addEventListener('click', () => void startPhone());
-  async function startPhone(): Promise<void> {
+  /** Shows the QR code and waits for a phone. `room` reuses a code (reconnecting after a drop). */
+  async function startPhone(room?: string): Promise<void> {
     await endRep();
+    if (calPanel) closeCalibration();
     stopAll();
     empty.hidden = true;
     result.hidden = true;
-    const rx = new PhoneReceiver();
+    const rx = new PhoneReceiver(room);
     receiver = rx;
     const lan = await lanInfo();
     if (receiver !== rx) return;
@@ -414,7 +431,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const s = await rx.connect((st) => {
         const label: Record<string, string> = { waiting: 'WAITING FOR THE PHONE…', connecting: 'PHONE FOUND · CONNECTING…', connected: '● CONNECTED' };
         state.textContent = label[st] ?? st.toUpperCase();
-        if ((st === 'failed' || st === 'disconnected') && phoneStream) toast(st === 'failed' ? 'The phone connection failed. Scan the code again.' : 'Phone connection interrupted…', 'err');
+        if (st === 'disconnected' && phoneStream && receiver === rx) toast('Phone connection interrupted…', 'err');
+        // the link is gone: stop coaching a frozen frame and wait for the phone on the same code
+        if ((st === 'failed' || st === 'closed') && phoneStream && receiver === rx) {
+          toast('Lost the phone. Waiting for it to reconnect (tap Reconnect on the phone).', 'err', 6000);
+          void startPhone(rx.room);
+        }
       });
       if (receiver !== rx || disposed) return;
       await startCamera(s);
@@ -451,6 +473,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     if (mode !== 'camera' || !tracker) return;
     if (video.currentTime !== lastVideoTime && video.readyState >= 2) {
       lastVideoTime = video.currentTime;
+      lastFrameWall = performance.now();
       const now = performance.now();
       const raw = tracker.detect(video, now);
       const det = performance.now() - now;
@@ -722,6 +745,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   /** Stops every source. `keepPhone` keeps the WebRTC link (used when its stream takes over). */
   function stopAll(keepPhone = false): void {
+    clearInterval(phoneWatch);
+    phoneWatch = 0;
     if (!keepPhone) {
       receiver?.close();
       receiver = null;

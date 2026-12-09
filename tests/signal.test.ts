@@ -23,6 +23,8 @@ describe('P1: signalling store', () => {
     expect(s.get('room0001', 'answer')).toBeNull();
     s.put('room0001', 'answer', answer);
     expect(s.get('room0001', 'answer')?.type).toBe('answer');
+    // the answered offer is consumed: a laptop listening again waits for a new one
+    expect(s.get('room0001', 'offer')).toBeNull();
   });
 
   it('a new offer (phone reloaded) clears the stale answer', () => {

@@ -58,12 +58,33 @@ export function mount(root: HTMLElement): () => void {
     state.classList.toggle('on', s === 'connected');
   }
 
+  /** Ends the session on this side: camera off (privacy, battery), wake lock released. */
+  function endSession(message: string, canRetry: boolean): void {
+    sender?.close();
+    sender = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    video.srcObject = null;
+    void wake?.release().catch(() => undefined);
+    wake = null;
+    flipBtn.disabled = true;
+    stepEl.textContent = '';
+    liveEl.textContent = '';
+    startBtn.hidden = !canRetry;
+    startBtn.disabled = false;
+    startBtn.textContent = 'Reconnect';
+    msg.textContent = message;
+  }
+
+  function onState(s: string): void {
+    setState(s);
+    if (s === 'failed') endSession('The connection dropped. Check that both devices are on the same Wi-Fi, then tap Reconnect (the laptop keeps waiting on the same code).', true);
+  }
+
   function onStatus(s: PhoneStatus): void {
     if (s.state === 'stopped') {
       setState('closed');
-      msg.textContent = 'The laptop ended the session. To reconnect, tap “Use phone camera” on the laptop and scan the new code.';
-      stepEl.textContent = '';
-      liveEl.textContent = '';
+      endSession('The laptop ended the session and the camera is off. To start again, tap “Use phone camera” on the laptop and scan the new code.', false);
       return;
     }
     stepEl.textContent = s.step ?? '';
@@ -94,12 +115,13 @@ export function mount(root: HTMLElement): () => void {
       flipBtn.disabled = false;
       void keepAwake();
       sender = new PhoneSender(room);
-      await sender.connect(stream, facing, setState, onStatus);
+      await sender.connect(stream, facing, onState, onStatus);
       startBtn.hidden = true;
       msg.textContent = 'Keep this page open. The laptop shows your hands with the coach’s ghost; your step and score appear here too.';
     } catch (e) {
       const err = e as DOMException;
       setState(err.name === 'NotAllowedError' ? 'Camera permission was denied.' : err.message);
+      if (err.name !== 'NotAllowedError') endSession('Could not reach the laptop. Is its coach sheet showing the QR code? Then tap Reconnect.', true);
       startBtn.disabled = false;
     }
   });
@@ -119,7 +141,12 @@ export function mount(root: HTMLElement): () => void {
     }
   });
 
+  // closing the tab: hang up properly so the laptop notices at once
+  const onHide = () => sender?.close();
+  window.addEventListener('pagehide', onHide);
+
   return () => {
+    window.removeEventListener('pagehide', onHide);
     sender?.close();
     stream?.getTracks().forEach((t) => t.stop());
     void wake?.release().catch(() => undefined);

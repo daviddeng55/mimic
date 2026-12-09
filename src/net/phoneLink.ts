@@ -110,6 +110,10 @@ export class PhoneReceiver {
     });
     pc.ondatachannel = (e) => {
       this.channel = e.channel;
+      // the phone closing its page shows up here first (ICE takes several seconds to notice)
+      e.channel.onclose = () => {
+        if (this.pc === pc) onState?.('closed');
+      };
     };
     pc.onconnectionstatechange = () => onState?.(pc.connectionState);
     await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });

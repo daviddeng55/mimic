@@ -51,3 +51,26 @@ Severity: **H** = wrong results or broken flow, **M** = noticeable quality or pe
 - Score calibration (`c50 = 0.3`) comes from the synthetic fixture. Real MediaPipe noise and person-to-person anatomy will lower scores for good performances somewhat; packs can override `scoring.c50`.
 - Extraction seeks frame by frame: robust but ~2–4× slower than real time.
 - Headless verification covered the camera path with Chrome's fake device (MediaPipe loads locally, GPU delegate, ~12 ms detection, no network requests) and the extractor with a generated WebM; no test used real hands.
+
+---
+
+# v2 review passes
+
+Three passes over the finished v2 (`feat/mimic-v2`): **R1 bugs**, **R2 UX**, **R3 design**
+(blueprint style). Same severity scale. Every fix was re-checked in headless Chrome; the
+phone fixes with two pages streaming over real WebRTC (Chrome fake camera).
+
+## R1 — Bugs
+
+| # | Sev | Area | Issue | Fix |
+|---|-----|------|-------|-----|
+| R1.1 | H | Phone | **The phone's camera stayed on after the session ended.** When the laptop pressed Stop, the phone said "stopped" but kept capturing (camera light on, battery drain), and a failed connection left it the same way. | `endSession()` on the phone stops every track, drops the video, releases the wake lock. Verified: after Stop, the phone has no live tracks. |
+| R1.2 | H | Phone | **A dropped phone froze the coach.** If the phone's tab closed, its screen locked or Wi-Fi blipped, the laptop kept "coaching" the last frame; WebRTC took ~18 s to report failure, and there was no way back short of a new QR code. | Three layers: the phone hangs up on `pagehide` (laptop notices in 0.5 s); a watchdog treats 3 s without a video frame as lost (4 s measured with a silent phone); both return to the QR panel **on the same code**, and the phone gets a Reconnect button. |
+| R1.3 | H | Phone | **Reconnecting on the same code answered a stale offer.** The laptop re-read the first phone's consumed offer, answered it, and stopped listening, so the reconnecting phone waited forever. | The signalling store drops an offer once it is answered. Unit test added. |
+| R1.4 | M | Rep log | With several learners on one device, "Delete all reps" deleted **every learner's** reps for the skill while the sheet showed only one learner's. | The rep log has a learner filter (defaults to the current learner) and the button deletes exactly the reps shown ("Delete these reps", names the learner in the confirm). |
+| R1.5 | M | Editor | Unsaved edits were lost silently when switching sheets (only a page reload was guarded). | Drafts are kept in `sessionStorage` when you leave the editor and restored on return ("Restored your unsaved edits"). |
+| R1.6 | M | Instructor | CSV opened in Excel showed "ChloÃ©": no byte-order mark. | CSV is written as UTF-8 with BOM. |
+| R1.7 | L | Coach | Switching to the phone camera while the calibration panel was open left the panel orphaned. | Opening the phone flow closes calibration first. |
+| R1.8 | L | Editor | "Merge ↓" was enabled next to angle steps, where merging is undefined, and silently did nothing. | Disabled unless both steps are pose steps. |
+| R1.9 | L | Onboarding | A left-handed newcomer who chose "Watch the demo" got the right-handed demo learner coached in mirror image (low scores on first contact). | The demo learner follows the chosen hand. |
+| R1.10 | L | Rep log | The current learner appeared as "You" in the learner filter even after they entered a name. | Uses the learner's stored name. |

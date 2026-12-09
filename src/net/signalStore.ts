@@ -60,11 +60,12 @@ export class SignalStore {
       r = { created: now };
       this.rooms.set(room, r);
     }
-    // a new offer restarts the pairing (phone reloaded)
+    // a new offer restarts the pairing (phone reloaded); an answer consumes the offer, so a
+    // laptop that starts listening again on the same code waits for a fresh one
     if (slot === 'offer') {
       r.answer = undefined;
       r.created = now;
-    }
+    } else r.offer = undefined;
     r[slot] = { type: msg.type, sdp: msg.sdp, facing: msg.facing === 'environment' ? 'environment' : msg.facing === 'user' ? 'user' : undefined };
   }
 

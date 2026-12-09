@@ -158,7 +158,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const reps = filtered();
     if (!reps.length) return toast('No reps to export.', 'err');
     const who = learnerId === ALL ? 'all' : (reps[0].learnerName ?? 'learner').replace(/[^\w-]+/g, '_');
-    download(`mimic-${skillId}-${who}.csv`, repsToCsv(reps), 'text/csv');
+    // BOM so spreadsheet apps read UTF-8 names (Chloé) correctly
+    download(`mimic-${skillId}-${who}.csv`, '\ufeff' + repsToCsv(reps), 'text/csv;charset=utf-8');
     toast(`Exported ${reps.length} reps.`);
   });
 
