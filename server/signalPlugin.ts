@@ -10,7 +10,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import type { Plugin } from 'vite';
-import { MAX_BODY, SignalError, SignalStore, type Slot } from '../src/net/signalStore';
+import { MAX_BODY, SignalError, SignalStore, type Slot } from '../src/net/signalStore.ts';
 
 function lanIps(): string[] {
   const out: string[] = [];

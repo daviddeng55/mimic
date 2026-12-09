@@ -1,6 +1,6 @@
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { defineConfig } from 'vitest/config';
-import { signalPlugin } from './server/signalPlugin';
+import { signalPlugin } from './server/signalPlugin.ts';
 
 // `--mode phone` serves HTTPS (self-signed) so a phone on the same Wi-Fi may use its camera.
 export default defineConfig(({ mode }) => ({

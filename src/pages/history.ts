@@ -9,17 +9,7 @@ import type { Rep } from '../core/types';
 import { activePack, allPacks } from '../packs';
 import { clearReps, deleteRep, hasConsent, listReps } from '../store/db';
 import { download, esc, fmtPct, h, scoreColor, toast } from '../ui/dom';
-
-/** Sequential ramp (one hue, validated against the paper surface: monotone L, ≥2:1 at the dark end). */
-const RAMP = ['#2a6b98', '#3389bd', '#45a8db', '#7bd3fb', '#c8efff'];
-const RAMP_EDGES = [50, 65, 80, 90]; // bins: <50, 50–65, 65–80, 80–90, ≥90
-const RAMP_LABELS = ['< 50', '50–65', '65–80', '80–90', '≥ 90'];
-
-function rampColor(x: number): string {
-  let i = 0;
-  while (i < RAMP_EDGES.length && x >= RAMP_EDGES[i]) i++;
-  return RAMP[i];
-}
+import { rampColor, rampLegend } from '../ui/ramp';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 function s<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, ...kids: (SVGElement | string)[]): SVGElementTagNameMap[K] {
@@ -244,10 +234,6 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     grid.append(h('div'));
     shown.forEach((_, ri) => grid.append(h('div', { class: 'hi-heat-x mono dim' }, (offset + ri + 1) % 5 === 0 || shown.length <= 10 ? String(offset + ri + 1) : '')));
     return h('div', {}, grid, reps.length > shown.length ? h('div', { class: 'muted', style: 'font-size:11px;margin-top:4px' }, `Showing the last ${shown.length} of ${reps.length} reps.`) : null);
-  }
-
-  function rampLegend(): HTMLElement {
-    return h('span', { class: 'hi-ramp' }, ...RAMP.map((c, i) => h('span', {}, h('i', { style: `background:${c}` }), RAMP_LABELS[i])));
   }
 
   // ---------------------------------------------------------------- table

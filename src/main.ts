@@ -25,6 +25,7 @@ const ROUTES: Route[] = [
   { path: 'edit', no: '03', title: 'Edit', load: () => import('./pages/edit') },
   { path: 'coach', no: '04', title: 'Coach', load: () => import('./pages/coach') },
   { path: 'history', no: '05', title: 'Rep log', load: () => import('./pages/history') },
+  { path: 'instructor', no: '06', title: 'Instructor', load: () => import('./pages/instructor') },
 ];
 const SHEETS = String(ROUTES.length).padStart(2, '0');
 const BARE: Route[] = [{ path: 'phone', no: '—', title: 'Phone camera', load: () => import('./pages/phone'), bare: true }];

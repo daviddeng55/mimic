@@ -104,6 +104,8 @@ export interface Rep {
   handed?: 'right' | 'left';
   /** generated sample data (not a real person) */
   sample?: boolean;
+  /** learner camera aspect ratio (width / height), for replay */
+  aspect?: number;
 }
 
 export interface RepFrame extends HandFrame {

@@ -754,6 +754,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       steps: engine.results.map((r) => ({ ...r, durationSec: Math.round(r.durationSec * 100) / 100 })),
       frames: repFrames,
       source: mode === 'demo' ? 'demo' : phoneStream ? 'phone' : 'camera',
+      aspect: Math.round(aspect * 1000) / 1000,
     };
     try {
       const id = await saveRep(rep);
