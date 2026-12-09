@@ -159,4 +159,4 @@ the first minute obvious to a newcomer.
 - [x] **V6 Robot data export** — LeRobot v2.1 zip with dataset card, tests (D1)
 - [x] **V7 Onboarding + demo** — first-run flow, sample data, DEMO.md
 - [x] **R1–R3 Review passes** — bugs, UX, design → REVIEW.md
-- [ ] **V8 README** — run, what works, what's left, what needs a real human
+- [x] **V8 README** — run, what works, what's left, what needs a real human

@@ -1,186 +1,228 @@
 # Mimic
 
-Mimic learns a hand skill from **one expert video** and coaches anyone through it live on a
-webcam. It shows semi-transparent ghost hands to follow, a match percentage for every step, and a
-short spoken tip when you drift. The first skill is **tying a square knot**.
+Mimic learns a hand skill from **one expert video** and coaches anyone through it live, on a
+laptop webcam or a phone. It shows ghost hands to follow, a match score for every step and a
+short spoken tip when you drift. Instructors see the whole class, and the reps export as a
+robot-learning dataset.
 
-Everything runs in the browser on your machine. There are no paid APIs, no API keys and no
-server. Camera frames and videos never leave the page.
+Built-in skills:
+
+- **Square knot.** A hand-pose skill: two hands, five steps.
+- **Rod bend 45° → 90°.** An object-aware skill: the camera measures the bend angle of a rod.
+  It stands in for conduit bending.
+
+Everything runs on your machine. There are no paid APIs, no API keys and no cloud. Camera
+frames, videos and reps never leave the device (or your local network, for the phone camera).
 
 ```
-SHEET 01 Index      skill-pack library, import/export
-SHEET 02 Extract    tutorial video → MediaPipe Hands → steps (split at pauses) → skill pack JSON
-SHEET 03 Coach      webcam → streaming DTW against the current step → ghost hands, match %, voice tip
-SHEET 04 Rep log    every attempt (with consent) → trend line, step × rep matrix, table
+SHEET 01 Index       skill packs, demo, intro
+SHEET 02 Extract     tutorial video → MediaPipe Hands → steps (split at pauses) → skill pack
+SHEET 03 Edit        rename steps, drag boundaries on a timeline, tolerances, tips, angle steps
+SHEET 04 Coach       webcam or phone → tracking → streaming DTW / rod angle → ghost, score, tips
+SHEET 05 Rep log     one learner's progress: trend, step × rep matrix, table
+SHEET 06 Instructor  all learners, most-failed step, replay with ghost, CSV, LeRobot dataset
 ```
 
 ## Run it
 
-Requirements: Node 20 or newer, and a Chromium-based browser (Chrome, Edge or Arc) for the best
-MediaPipe GPU support. Firefox and Safari should work but have not been tested.
+You need Node 20 or newer and a Chromium browser (Chrome, Edge or Arc). Firefox and Safari
+should work but have not been tested on the laptop side.
 
 ```bash
-npm install        # also runs scripts/setup-assets.mjs (see below)
+npm install        # copies the MediaPipe runtime + downloads the free hand model once (7.8 MB)
 npm run dev        # http://localhost:5173
 ```
 
-`npm install` copies the MediaPipe wasm runtime into `public/mediapipe/` and downloads the free
-`hand_landmarker.task` model (7.8 MB, from Google's public model bucket, no key) once. After that
-the app works offline. If the download fails, the app loads the model from the same public URL
-at runtime instead. Run `npm run setup` to try the download again.
+The first visit opens a short intro. Choose **Watch the demo** to see everything without a
+camera. [DEMO.md](DEMO.md) is a 60-second presenter script.
 
 Other scripts:
 
 ```bash
-npm test           # 90 unit tests (vitest), no camera needed
-npm run build      # type-check + production build into dist/
-npm run preview    # serve the build
+npm test               # 159 unit tests in 18 files (vitest); no camera, no browser
+npm run build          # type-check + production build into dist/
+npm run preview        # serve the build
+npm run phone          # dev server on your LAN over HTTPS (self-signed), for the phone camera
+npm run phone:preview  # same with the production build (installable PWA, offline cache)
 ```
 
-The browser only allows camera access on `http://localhost` or `https`.
+Browsers only allow the camera on `http://localhost` or `https://`. That is why the phone needs
+`npm run phone`.
 
-### Try it without a camera or a video
+### Use your phone as the camera
 
-Open **Coach** and click **Run demo learner**. A synthetic learner (`good`, `sloppy` or
-`wrong`) performs the built-in synthetic square-knot pack through exactly the same pipeline the
-webcam uses (filter, matcher, tips, rep log). Tick the consent box first and the reps will
-appear in the **Rep log**. **Rep log → Preview with sample data** shows the charts filled in
-without saving anything.
+1. On the laptop run `npm run phone`, then open the `https://localhost:5173` URL it prints.
+   Accept the certificate warning: the certificate was generated on this laptop.
+2. Open **Coach → Use phone camera**. A QR code appears. If the laptop has several network
+   addresses (Wi-Fi plus a VPN, for example), pick the Wi-Fi one under ADDRESS.
+3. Scan the code with a phone on the same Wi-Fi. Accept the certificate warning, then tap
+   **Start camera**.
+4. The phone streams over WebRTC straight to the laptop, which runs the coach. The phone screen
+   shows the current step and live score. **Stop** on the laptop turns the phone's camera off.
+   If the phone drops out, the laptop waits on the same code and the phone shows **Reconnect**.
 
-## Test with a real square-knot video
+Signalling uses two tiny endpoints on the local Vite server (`server/signalPlugin.ts`). There is
+no STUN or TURN and no third party. Video goes phone → laptop only.
 
-1. **Get a video.** Recording your own works best: prop a phone up, face it, and tie a square
-   knot with a thick rope or a shoelace. Some guidelines:
-   - Keep both hands and the knot in frame the whole time, against a plain, contrasting
-     background with even light.
-   - **Pause for about 1 second between moves.** Steps are split at pauses: right over left,
-     tuck and pull, left over right, tuck and pull, pull tight.
-   - Keep it to 20–60 s, at 720p or higher.
-   - Any tutorial file you have the rights to also works (`.mp4`/H.264, `.webm` or `.mov`,
-     whatever your browser can decode).
-2. **Extract** (sheet 02). Drop the file and pick the camera setting:
-   - `facing`: the expert faces the camera, like a webcam.
-   - `pov`: filmed over the shoulder or first person.
+## What's in v2
 
-   Click **Extract landmarks**. At 15 fps this takes roughly 2–4× the video's length. The status
-   line reports the share of frames with hands detected; under ~70 %, re-shoot.
-3. **Check the steps.** The motion-energy graph shows the dashed pause threshold. Adjust
-   **Sensitivity** and **Min pause** until you have five steps. You can also scrub the timeline
-   and use **Split at playhead**, **Merge ↓** and **Del**. Five steps get the square-knot names
-   and tips automatically; edit them as you like.
-4. **Save & coach.** Stand where your hands fill roughly a third of the frame and hold them still
-   for a moment (the rep starts when hands are seen). Then follow the cyan ghost. Each step
-   completes when you reach its end pose with at least a 45 % match. A step you can't finish
-   times out and is marked `*`.
-5. If you are **left-handed**, tick **Left-handed**. The coach then matches against the mirror
-   image of the expert (a mirrored square knot is still a square knot).
-6. **Download JSON** on sheet 02, or **Export** on the index, saves the pack. **Import skill
-   pack JSON** loads one back.
+| Area | What you get |
+|---|---|
+| **Tracking quality** | Raw landmarks pass through a confidence gate, a side stabiliser, a teleport gate and the 1€ filter. Short occlusions are held; long ones are reported on the stage (a labelled box, `LEFT · LOST 1.2 S`) and not scored. Matching ignores hand size, camera distance and aspect. **Handedness is automatic**: during step 1 the coach compares you with the expert and with its mirror image, then keeps the better fit. A 3-second **calibration** measures your palm size, bone proportions, jitter, label convention, framing and light, then retargets the expert's bones to yours. |
+| **Rod bending** | A line detector written in TypeScript, with no OpenCV binary: Sobel → non-max suppression → orientation-constrained Hough → segments → arm pairing near the hands. It measures the bend live and grades it against target ± tolerance with a hold time. A protractor, target wedge and readout appear in the overlay, with tips like "Bend about 6 degrees more." / "Too far. Ease back about 4 degrees." Packs can mix pose steps and angle steps. |
+| **Pack editor** | Rename the pack and its steps. Drag step edges on a motion-energy timeline (or press `[` / `]` at the playhead). Split, merge, delete and reorder steps, and add angle steps. Per-step **match tolerance** and **pass mark** (pose steps) or **target / ± degrees / hold** (angle steps), plus the spoken tip. Built-ins are read-only: duplicate them to edit. Export or import JSON. Pack format v2 still reads v1. |
+| **Phone camera** | HTTPS on the LAN, a PWA (manifest, service worker, icons), QR pairing with an address picker, WebRTC at up to 1280×720 with resolution kept over frame rate, live status back to the phone, and loss detection with reconnect. |
+| **Instructor view** | Learners and reps; per-learner best, last-3, trend and sparkline; fail rate by step; the **most-failed step** as a written finding; a learner × step score matrix; replay of any rep with the expert ghost and a step-duration chain; CSV export (one row per rep × step, UTF-8, formula-safe). |
+| **Robot data** | Reps as a **LeRobot v2.1** dataset built and zipped in the browser. One Parquet file per rep holds `observation.state` (float32[128]: both hands' 21×xyz plus presence), `action` (the next state), step index, step score and bend angle, at exactly 15 fps. It includes `meta/info.json`, `tasks.jsonl`, `episodes.jsonl`, `episodes_stats.jsonl`, `stats.json`, `steps.json` and a Hugging Face **dataset card**. Learners are pseudonymised by default. |
+| **Onboarding + demo** | A first-run intro (what it is; name, hands and consent; then calibrate, demo or explore). The demo mode uses a **bundled sample class**: five simulated learners whose 27 reps are produced on-device by running synthetic motion through the real coach. A learner picker on the coach and rep log. [DEMO.md](DEMO.md). |
 
-Useful shortcuts on the coach: `R` restarts the rep, `N`/`→` skips a step, `G` toggles the ghost,
-`V` toggles voice, `Esc` stops.
+Screenshots of each milestone are in [`docs/screenshots/`](docs/screenshots) (`v2-*.png`).
+
+## What works (measured)
+
+Everything below is verified by `npm test` and by driving the app in headless Chrome. The phone
+was tested as two pages streaming over real WebRTC with Chrome's fake camera.
+
+- **Invariance (T1–T4).**
+  - Hand size and distance: the same performance scored at 0.6×–1.6× scale and at other
+    aspects and offsets lands within ±5 points, all ≥ 80 (97.5–97.6 without noise).
+  - Anatomy: 20 % longer fingers score higher with retargeting than without.
+  - Handedness: a mirror-image performance scores ≥ 80 in auto mode, and auto picks "left".
+  - Occlusion: 15 % single-hand dropout in bursts costs < 5 points. A 3 s total loss neither
+    advances nor times out a step.
+- **Calibration (T5).** Recovers palm size and bone ratios within 5 %. Flags mirrored labels,
+  moving hands, missing hands and dark scenes.
+- **Rod angle (A1–A2).** Over 200 synthetic rod images (0–120°, any rotation, noise, clutter,
+  gripping hands):
+  - median error 0.68°, p90 2.45°, worst 3.8°;
+  - a dark rod ≤ 4.9°; a thick pipe ≤ 6.5° from 15° of bend;
+  - no detection when there is no rod; about 7.5 ms per frame.
+
+  Holding within tolerance completes a step, and overshoot or undershoot gives the right-way
+  tip. In-browser rod demo: steps 100 / 90 / 90, total 93.
+- **Editor (E1).** 500 random boundary drags never produce overlapping or too-short steps.
+  Tolerances change the coach: a more lenient tolerance raises a sloppy learner's score by
+  more than 10 points, and a 99.5 % pass mark makes the step time out. Round-trips keep the
+  angle checks, tolerances and tips. v1 packs import. Unsaved edits survive switching sheets.
+- **Phone (P1).**
+  - Signalling store tests cover pairing, consumed offers, validation, size limits and expiry.
+  - Headless: QR → phone page → WebRTC → coach on the phone's video at ~20 fps with
+    1280×720 frames, over HTTP and over HTTPS from the LAN IP with the production build. The
+    service worker is active.
+  - Loss detection takes 0.5 s for a closed tab and 4 s for a silent stream. The phone then
+    reconnects on the same code.
+- **Instructor (I1).** Fail counts, most-failed step (ties go to the lower mean), trends and
+  CSV quoting/formula-neutralising are unit-tested. Replay frames align with their step. The
+  sample class shows its intended story: Ben's granny knot makes step 4 the most-failed step.
+- **Dataset (D1).** Parquet files read back in JS (hyparquet) and independently in Python
+  (pyarrow 21). Checked against `info.json` and `episodes.jsonl`: shapes, `action == next
+  state`, `timestamp == frame_index / fps`, global `index`, `next.done` and per-episode stats.
+  27 sample episodes → 6,527 frames, 3.1 MB zipped.
+- **v1 still holds.** Synthetic good performances score 93–96 % and wrong motions ≤ 45 %. The
+  matcher costs about 4 µs per frame; MediaPipe detection ~10–12 ms per frame on the headless
+  GPU delegate.
+
+## What needs a real human to test
+
+None of these can be faked convincingly with synthetic data or headless Chrome:
+
+1. **Real hands on a real webcam.** Every accuracy number above comes from a synthetic hand
+   model. Real MediaPipe output on hands gripping a rope is noisier and drops fingers.
+   - Check that a good real performance scores in a sensible range (expected: 60s–80s).
+   - Check that calibration completes in about 3 s.
+   - Check that auto handedness picks correctly for a left-hander.
+2. **A real rod or pipe.** The detector was tuned on rendered images. Try a matte dowel or
+   conduit against a plain background, then a cluttered one, under a desk lamp and under daylight.
+   - Check that the reading stays within ~3–5° of a protractor.
+   - Check that a hand sliding along the rod doesn't flip the reading.
+3. **A real phone on real Wi-Fi.**
+   - iOS Safari and Android Chrome: the self-signed certificate prompt, camera permission,
+     back vs front camera, screen lock and wake-lock behaviour.
+   - Routers with client isolation (guest and office networks) will block it: confirm the error
+     message is understandable.
+   - Measure end-to-end latency (not measured yet).
+4. **A real tutorial video through Extract → Edit.** Check whether the pause-based steps make
+   sense and whether the editor is quick enough to fix them.
+5. **An instructor reading the dashboard.** Does "most-failed step" plus the replay tell them
+   what to teach? Is the CSV what their spreadsheet expects?
+6. **A LeRobot user loading the dataset** with `LeRobotDataset(root=...)`. The layout follows
+   v2.1 and reads in pyarrow, but the `lerobot` package itself was not run (not installed here).
+7. **Voice tips on different OS voices**, and the intro with a screen reader.
+
+## What's left / known limits
+
+- **Score calibration** (`c50 = 0.3`) comes from synthetic data. Packs can now set tolerance
+  per step in the editor, but defaults fitted on real people are still missing.
+- **Main-thread inference.** 30 fps holds on a laptop GPU. The CPU fallback and the rod
+  detector together will drop frames on slow machines; moving detection into a Worker is next.
+- **Rod detector limits.**
+  - It expects one dominant, roughly straight-armed rod.
+  - Thick pipes under ~15° of bend can read as straight.
+  - It measures the bend in the image plane, so a rod tilted towards the camera reads smaller.
+  - In demo mode, packs that mix pose and angle steps only animate the rod.
+- **Phone link.**
+  - It needs one LAN segment and no client isolation; there is no STUN/TURN by design.
+  - It works over the dev/preview server only: there is no standalone signalling server for a
+    static deploy.
+  - The signalling endpoints are unauthenticated on your LAN. Room codes are random and
+    expire after 10 minutes, but anyone on the same network could post to them.
+- **Instructor view is per device.** Learners and reps live in this browser's IndexedDB. There
+  is no sync between devices (by design: no server). Export CSV or the dataset to combine them.
+- **Dataset.**
+  - No video is included, only landmarks.
+  - `action` is the next observed state, not a robot command.
+  - `license: other` until the exporter sets one.
+- **Extraction** still seeks frame by frame, at 2–4× real time.
+- Mimic judges hands and the rod angle, not the rope: the knot itself isn't seen.
 
 ## How it works
 
 ```
-src/core/          pure TypeScript, no DOM, fully unit-tested
-  features.ts      155-d pose vector per frame: 20 joints relative to the wrist ÷ palm size,
-                   15 flexion angles per hand, hand-to-hand offset, presence mask.
-                   frameDistance(learner, expert) = weighted RMS of per-hand terms; asymmetric
-                   (a hand the expert video lost is "unknown", not "absent")
-  dtw.ts           batch DTW (Sakoe-Chiba band) + StreamingDTW: subsequence DTW, open begin/end,
-                   O(M) per frame, progress = furthest expert frame consistent with the motion
-  coachEngine.ts   per-step state machine: live %, completion (progress ≥ 92 %, ≥ 45 % match,
-                   alignment spans ≥ 50 % of the expert's duration), timeouts that pause when
-                   you're off camera, 0.4 s dropout hold, tip triggering
-  tips.ts          biggest discrepancy → one short sentence (grip, single finger, wrist turn,
-                   hand spacing, height, hand out of view)
-  segment.ts       motion energy (central difference, palm-normalised) → adaptive threshold → steps
-  smooth.ts        expert clean-up: gap fill ≤ 0.2 s, zero-phase smoothing
-  oneEuro.ts       live landmark filter (tuned: −30 % error vs raw on the fixture)
-  ghost.ts         places the expert's two-hand configuration on the learner (shared anchor)
-  handAssign.ts    stable left/right labels; infers whether MediaPipe's labels are mirrored
-  skillpack.ts     validation, compaction, mirroring
-  fixture.ts       synthetic hand model + square-knot script + learner variants (tests & demo)
-src/vision/        MediaPipe HandLandmarker wrapper (GPU → CPU fallback, local assets)
-src/store/         IndexedDB (packs, reps) + consent flag
-src/pages/         the four sheets; src/ui/ canvas drawing, DOM helpers, speech
+src/core/            pure TypeScript, no DOM, unit-tested
+  features.ts        155-d pose vector; asymmetric frameDistance (a hand the expert lost is "unknown")
+  dtw.ts             StreamingDTW: subsequence DTW, open begin/end, O(M) per frame
+  coachEngine.ts     per-step state machine; pose steps (DTW) and angle steps (hold within ± tol)
+  handedCoach.ts     auto handedness: as-recorded vs mirrored engines, commit after step 1
+  tracking.ts        confidence gate → side stabiliser → teleport gate → 1€ filter → held/lost states
+  calibration.ts     3-s calibration: palm size, bone ratios, jitter, labels, framing, light
+  retarget.ts        expert bones rescaled to the learner's proportions
+  angle.ts           angle scoring, median+EMA angle filter, angle tips
+  rodScene.ts        synthetic rod images (tests + demo)
+  packEdit.ts        editor operations (ordered, non-overlapping, ≥ 2 frames)
+  instructor.ts      class summary, most-failed step, CSV
+  sampleData.ts      sample class: synthetic learners run through the real coach
+  dataset.ts         LeRobot v2.1 writer (Parquet via hyparquet-writer, zip via fflate)
+  segment.ts, smooth.ts, oneEuro.ts, ghost.ts, handAssign.ts, skillpack.ts, tips.ts, fixture.ts
+src/vision/          MediaPipe HandLandmarker wrapper; rodDetector.ts (Sobel/Hough bend detector)
+src/net/             signalStore.ts (in-memory mailbox), phoneLink.ts (WebRTC both ends)
+server/              signalPlugin.ts: /api/lan and /api/signal on the Vite dev/preview server
+src/store/           IndexedDB: packs, reps, learners; consent; prefs
+src/pages/           the six sheets + phone.ts (bare phone page)
+public/              manifest, service worker, icons, MediaPipe assets
 ```
 
-A skill pack is plain JSON: `{ format: "mimic.skillpack", version: 1, fps, source: { width,
-height, view }, frames: [{ t, hands: [{ side, score, lm: [63 numbers] }] }], steps: [{ label,
-tip, start, end }] }`. Landmarks are MediaPipe's image-normalised x/y/z, rounded to 4 decimals.
+A skill pack (format v2) is plain JSON:
 
-**Privacy.** Reps (your landmarks and scores) are written to IndexedDB only while "Save my reps
-on this device" is ticked. It is off by default, and saving without it throws (tested). The Rep
-log can export or delete everything. Speech uses the browser's local voices.
+```
+{ format: "mimic.skillpack", version: 2, fps,
+  source: { width, height, view },
+  frames: [{ t, hands: [{ side, score, lm: [63] }] }],
+  steps: [{ label, tip?, start, end, c50?, pass?, angle?: { target, tol, holdSec } }] }
+```
 
-## What works
+Angle steps may have no frames (`start = end`).
 
-Verified by tests (`npm test`, 90 tests across 12 files) and by driving the built app in headless
-Chrome:
-
-- **Matching.** On the synthetic fixture, a time-warped (±35 %), rescaled, shifted, jittery
-  copy of the expert scores **≥ 80 %**, typically 93–96 %. A different motion scores **≤ 45 %**
-  (≈ 14–20 %). Scores fall monotonically with noise and pose error. The granny-knot mistake
-  (wrong crossing on steps 3–4) scores ≥ 20 points lower across those two steps combined.
-- **Coaching flow.** A correct performance completes all 5 steps in order, each near the true
-  boundary (±1.5 s). Wrong motions and someone just holding the start pose don't complete
-  steps. Hands dropping out (20 % of frames), the learner leaving the frame, and occlusions in
-  the expert video barely move the score.
-- **Segmentation.** It recovers the fixture's 5 steps with boundaries within ±0.5 s at 15 and
-  30 fps, clean or jittery.
-- **Tips.** The tip names the right hand or finger for the problem: open or closed grip, a
-  single finger, hand spacing, height, wrist turn, a hand out of view. It works with mirrored
-  handedness labels and avoids repeating itself.
-- **Performance.** The whole matcher (features + streaming DTW + state machine) costs about
-  **4 µs per frame**. In headless Chrome with the GPU delegate, MediaPipe detection measured
-  ~10–12 ms per frame on the fake camera device, and zero network requests were made after load.
-- **Extractor.** The video path (seek → detect → gap-fill → segment) ran on a generated WebM.
-  The step editor, save, export and import all work.
-- **Rep log.** Save with consent, then per-skill history: trend line with crosshair tooltip,
-  step × rep matrix, best/last/Δ/trend tiles, delete and export.
-
-## What's shaky
-
-- **No test used real hands.** Every accuracy number above comes from a synthetic hand model.
-  Real MediaPipe output on a hand gripping rope is noisier and drops fingers more often.
-- **Score calibration** (`c50 = 0.3`, the cost that maps to 50 %) was tuned on synthetic data.
-  Good real performances will probably score in the 60s–80s rather than the 90s. Different hand
-  proportions between you and the expert also cost a few points. Edit `scoring.c50` in a pack
-  to adjust.
-- **Step splitting needs pauses.** A fluid tutorial with no stops between moves comes out as
-  one or two steps, and you have to split them by hand.
-- **Left/right wording.** "Raise your *left* hand" relies on MediaPipe's handedness labels plus
-  a geometric check. It can be wrong for the first few seconds, or if you cross your arms for
-  most of the rep. The HUD shows `L/R SWAPPED` when it auto-corrects.
-- **POV videos** are rotated 180° to approximate a facing view, which ignores camera pitch. A
-  steep over-the-shoulder angle will match less well than a front-on recording.
-- **Main-thread inference.** 30 fps holds on a laptop GPU. On the CPU fallback (no WebGL2),
-  expect a noticeably lower frame rate (not measured). The demo and the matcher are unaffected.
-- **Extraction speed.** Frame-by-frame seeking is reliable but slow for long videos.
-- The rope itself isn't tracked. Mimic judges your hands, not the knot.
-
-## Next 5 improvements
-
-1. **Calibrate on real data.** Record ~10 people tying square knots, then fit `c50` and the
-   feature weights so the scores rank them the way a human judge would. Ship the result as
-   per-skill defaults, plus a 10-second "warm-up" that measures each learner's own jitter.
-2. **Worker inference.** Run MediaPipe in a Web Worker on an `OffscreenCanvas`/`ImageBitmap`
-   pipeline. That frees the main thread for drawing and keeps 30 fps on slower machines.
-3. **Use MediaPipe world landmarks** (metric, hand-centred 3D) for the finger features. The
-   features currently come from image coordinates. World landmarks remove most of the
-   camera-angle sensitivity, which would make POV and facing videos interchangeable.
-4. **Rope awareness.** Add a lightweight segmentation of the rope near the hands, so the coach
-   can check which end is over the other: the one mistake (granny knot) that hand pose alone
-   only weakly separates.
-5. **Faster, smarter extraction.** Decode with `requestVideoFrameCallback`/WebCodecs at full
-   speed and resample to a fixed rate. Then suggest step boundaries from pose change as well
-   as pauses, so fluid tutorials split correctly without manual edits.
+**Privacy.**
+- Reps (landmarks + scores) and calibration are stored only while "Save my reps on this device"
+  is ticked. It is off by default, and saving without it throws (tested).
+- The sample class is generated data, flagged `sample`, and can be removed in one click.
+- Dataset export pseudonymises learners and keeps dates to the day.
+- Speech uses the browser's local voices.
 
 ## Project notes
 
-- `PRD.md` has the plan and milestone checklist. `REVIEW.md` has the three review passes:
-  what was wrong, how it was found and what changed.
-- `BLOCKERS.md` doesn't exist because nothing needed three failed attempts.
-- Work is on branch `feat/mimic-v1`, one commit per milestone or pass, not pushed.
+- `PRD.md` has the v1 and v2 plans with the v2 milestone checklist (all ticked).
+- `REVIEW.md` holds the v1 passes and the v2 bug, UX and design passes, each issue with its fix.
+- `DEMO.md` is the 60-second demo script.
+- `BLOCKERS.md` doesn't exist: nothing in v2 was blocked.
+- Branch `feat/mimic-v2`, one commit per milestone or pass. Nothing has been pushed.
