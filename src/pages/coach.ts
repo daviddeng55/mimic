@@ -1148,6 +1148,20 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   void fillLearners();
   renderScores();
   renderSide(true);
+
+  // deep links from onboarding / the demo: #/coach?demo=good  ·  #/coach?start=calibrate|camera|phone
+  {
+    const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+    const demo = q.get('demo');
+    const start = q.get('start');
+    if (demo || start) history.replaceState(null, '', '#/coach');
+    if (demo && (DEMO_KINDS as string[]).includes(demo)) {
+      onDemoKind(demo);
+      startDemo();
+    } else if (start === 'calibrate') void startCalibration();
+    else if (start === 'camera') void startCamera();
+    else if (start === 'phone') void startPhone();
+  }
   drawStage();
   drawInset();
 

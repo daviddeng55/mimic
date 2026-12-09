@@ -3,6 +3,7 @@ import { activePack, allPacks, chooseActive, demoPack, isBuiltIn } from '../pack
 import { hasAngleSteps } from '../core/skillpack';
 import { deletePack, getPack, savePack } from '../store/db';
 import { download, fmtTime, h, toast } from '../ui/dom';
+import { ensureSampleClass } from '../demo';
 
 const PIPELINE_SVG = `
 <svg viewBox="0 0 920 250" class="schematic" role="img" aria-label="Pipeline: expert video to landmarks to steps, webcam matched by DTW, scores to rep log">
@@ -134,7 +135,16 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     h(
       'p',
       { class: 'lede' },
-      'Mimic learns a hand skill from one expert video and coaches you through it on your webcam: ghost hands to follow, a match score for every step and a short spoken tip when you drift. First skill: the square knot.',
+      'Mimic learns a hand skill from one expert video and coaches you through it on your webcam or phone: ghost hands to follow, a match score for every step and a short spoken tip when you drift. Built-in skills: the square knot (hand pose) and a rod bend to 45° and 90° (object angle).',
+    ),
+    h(
+      'div',
+      { class: 'row home-demo' },
+      h('span', { class: 'label' }, 'NO CAMERA? ▸'),
+      h('button', { class: 'btn primary', onclick: (e: Event) => void startDemo(e.currentTarget as HTMLButtonElement) }, 'Run the demo'),
+      h('span', { class: 'dim', style: 'font-size:12px' }, 'A simulated learner ties the knot while the coach scores it; a sample class fills the instructor sheet.'),
+      h('span', { style: 'flex:1' }),
+      h('button', { class: 'linkish', onclick: () => void import('../ui/onboarding').then((m) => m.openOnboarding()) }, 'Show the intro again'),
     ),
     h(
       'div',
@@ -169,6 +179,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
             {},
             h('div', {}, h('b', {}, 'Review'), h('p', {}, 'See whether you are improving. Reps are saved only if you tick the consent box on the coach sheet, and only in this browser.')),
             h('div', {}, h('a', { class: 'btn small', href: '#/history' }, 'Open rep log')),
+          ),
+          h(
+            'li',
+            {},
+            h('div', {}, h('b', {}, 'Teach'), h('p', {}, 'Instructors: tune a pack’s steps and tolerances, see which step the class fails most, replay any rep, export CSV or a LeRobot dataset.')),
+            h('div', {}, h('a', { class: 'btn small', href: '#/instructor' }, 'Instructor view')),
           ),
         ),
       ),
@@ -210,6 +226,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const onActive = () => void render();
   window.addEventListener('mimic:active-pack', onActive);
   return () => window.removeEventListener('mimic:active-pack', onActive);
+}
+
+async function startDemo(btn: HTMLButtonElement): Promise<void> {
+  btn.disabled = true;
+  btn.textContent = 'Loading…';
+  try {
+    const r = await ensureSampleClass();
+    if (r.added) toast(`Sample class loaded: ${r.reps} simulated reps.`);
+  } catch {
+    /* storage unavailable: the demo still runs */
+  }
+  chooseActive(demoPack().id);
+  location.hash = '#/coach?demo=good';
 }
 
 function slug(s: string): string {

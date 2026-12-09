@@ -7,7 +7,8 @@ import { mulberry32 } from '../core/fixture';
 import { linearFit, repStats } from '../core/stats';
 import type { Rep } from '../core/types';
 import { activePack, allPacks } from '../packs';
-import { clearReps, deleteRep, hasConsent, listReps } from '../store/db';
+import { currentLearner, deleteRep, getCurrentLearnerId, hasConsent, listReps } from '../store/db';
+import { learnerKey } from '../core/instructor';
 import { download, esc, fmtPct, h, scoreColor, toast } from '../ui/dom';
 import { rampColor, rampLegend } from '../ui/ramp';
 
@@ -24,15 +25,23 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const active = await activePack();
   let skillId = active.id;
   let sample = false;
+  let learnerId = getCurrentLearnerId();
+  const me = await currentLearner();
 
   const skillSel = h('select', { 'aria-label': 'Skill' });
+  const learnerSel = h('select', { 'aria-label': 'Learner' });
   const body = h('div');
   const tooltip = h('div', { class: 'hi-tip', role: 'tooltip', hidden: true });
 
   root.append(
     h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 05'), 'Rep log'),
     h('p', { class: 'lede' }, 'Every saved attempt, and whether you are getting better. Stored only in this browser; nothing is recorded unless the consent box on the coach sheet is ticked.'),
-    h('div', { class: 'row hi-filters' }, h('label', { class: 'field', style: 'width:min(380px,100%)' }, h('span', { class: 'label' }, 'Skill'), skillSel)),
+    h(
+      'div',
+      { class: 'row hi-filters' },
+      h('label', { class: 'field', style: 'width:min(380px,100%)' }, h('span', { class: 'label' }, 'Skill'), skillSel),
+      h('label', { class: 'field', style: 'width:min(240px,100%)' }, h('span', { class: 'label' }, 'Learner'), learnerSel),
+    ),
     body,
     tooltip,
   );
@@ -51,10 +60,26 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     sample = false;
     void render();
   });
+  learnerSel.addEventListener('change', () => {
+    learnerId = learnerSel.value;
+    sample = false;
+    void render();
+  });
+
+  /** Learners with reps for this skill; the current learner is always offered. */
+  function fillLearners(all: Rep[]): void {
+    const names = new Map<string, string>();
+    names.set(me.id, me.name);
+    for (const r of all) names.set(learnerKey(r), r.learnerName ?? 'You');
+    if (!names.has(learnerId)) learnerId = getCurrentLearnerId();
+    learnerSel.replaceChildren(...[...names].map(([id, name]) => h('option', { value: id, selected: id === learnerId }, `${name}${all.some((r) => r.sample && learnerKey(r) === id) ? ' (sample)' : ''} · ${all.filter((r) => learnerKey(r) === id).length}`)));
+  }
 
   async function render(): Promise<void> {
     const pack = packs.find((p) => p.id === skillId);
-    let reps = sample ? sampleReps(skillId, pack?.steps.map((x) => x.label) ?? []) : await listReps(skillId).catch(() => [] as Rep[]);
+    const skillReps = await listReps(skillId).catch(() => [] as Rep[]);
+    fillLearners(skillReps);
+    let reps = sample ? sampleReps(skillId, pack?.steps.map((x) => x.label) ?? []) : skillReps.filter((r) => learnerKey(r) === learnerId);
     reps = reps.filter((r) => Number.isFinite(r.total));
     body.replaceChildren();
     if (!reps.length) {
@@ -305,14 +330,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
               {
                 class: 'btn danger',
                 onclick: async () => {
-                  if (!confirm(`Delete all ${reps.length} reps for this skill? This cannot be undone.`)) return;
-                  await clearReps(skillId);
-                  toast('All reps for this skill deleted.');
+                  const who = learnerSel.selectedOptions[0]?.textContent?.replace(/ ·.*$/, '') ?? 'this learner';
+                  if (!confirm(`Delete all ${reps.length} reps of ${who} for this skill? This cannot be undone.`)) return;
+                  for (const r of reps) if (r.id != null) await deleteRep(r.id);
+                  toast(`Deleted ${reps.length} reps.`);
                   void render();
                   void fillSkills();
                 },
               },
-              'Delete all reps',
+              'Delete these reps',
             ),
         h('span', { class: 'muted', style: 'font-size:12px' }, '* step skipped or timed out'),
       ),

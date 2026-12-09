@@ -2062,3 +2062,124 @@ td.in-hotcol {
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------------------------------------ v2: onboarding + demo */
+
+.home-demo {
+  gap: 14px;
+  margin: -4px 0 22px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.home-demo .label {
+  color: var(--attn);
+}
+
+.ob-dialog {
+  width: min(680px, 94vw);
+  padding: 18px 22px 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  background-image:
+    linear-gradient(var(--grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.ob-dialog::backdrop {
+  background: rgba(4, 16, 30, 0.78);
+}
+
+.ob-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.ob-no {
+  font-size: 11px;
+  color: var(--expert);
+  letter-spacing: 0.12em;
+}
+
+.ob-skip {
+  font-size: 12px;
+}
+
+.ob-body {
+  min-height: 290px;
+  padding: 18px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ob-title {
+  margin: 0 0 6px;
+  font: 600 24px/1.2 var(--cond);
+  letter-spacing: 0.01em;
+}
+
+.ob-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.ob-steps b {
+  color: var(--ink);
+}
+
+.ob-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.ob-note .label {
+  color: var(--good);
+}
+
+.ob-choices {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--line-2);
+}
+
+.ob-choice {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.ob-choice p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.ob-tag {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--expert);
+}
+
+.ob-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}

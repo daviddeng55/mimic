@@ -157,6 +157,6 @@ the first minute obvious to a newcomer.
 - [x] **V4 Phone camera** — HTTPS LAN serve, PWA, QR pairing, WebRTC, signalling plugin, tests (P1)
 - [x] **V5 Instructor view** — learners, dashboard, most-failed step, replay with ghost, CSV, tests (I1)
 - [x] **V6 Robot data export** — LeRobot v2.1 zip with dataset card, tests (D1)
-- [ ] **V7 Onboarding + demo** — first-run flow, sample data, DEMO.md
+- [x] **V7 Onboarding + demo** — first-run flow, sample data, DEMO.md
 - [ ] **R1–R3 Review passes** — bugs, UX, design → REVIEW.md
 - [ ] **V8 README** — run, what works, what's left, what needs a real human

@@ -120,7 +120,11 @@ async function route(): Promise<void> {
 
 window.addEventListener('hashchange', () => void route());
 void refreshPackLabel();
-void route();
+void route().then(async () => {
+  // first visit: a short intro (not on the phone camera page)
+  const { isOnboarded, openOnboarding } = await import('./ui/onboarding');
+  if (!isOnboarded() && !location.hash.startsWith('#/phone')) void openOnboarding();
+});
 
 // Installable PWA: the service worker caches the app shell and model so the phone page and the
 // coach reload instantly (production builds only; the dev server keeps HMR).
