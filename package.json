@@ -1,7 +1,7 @@
 {
   "name": "mimic",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup-assets.mjs",
@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "postinstall": "node scripts/setup-assets.mjs"
+    "postinstall": "node scripts/setup-assets.mjs",
+    "phone": "vite --host --mode phone",
+    "phone:preview": "vite build && vite preview --host --mode phone"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",
@@ -22,6 +24,7 @@
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "fake-indexeddb": "^6.2.9",
     "typescript": "^7.0.2",

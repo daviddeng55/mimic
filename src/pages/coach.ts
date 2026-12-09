@@ -24,6 +24,8 @@ import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
+import { lanInfo, PhoneReceiver, phoneUrl } from '../net/phoneLink';
+import qrcode from 'qrcode-generator';
 
 type Mode = 'idle' | 'starting' | 'camera' | 'demo';
 type DemoKind = 'good' | 'sloppy' | 'wrong' | 'lefty';
@@ -56,6 +58,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // camera (local, or a phone streaming over WebRTC)
   let stream: MediaStream | null = null;
   let phoneStream: MediaStream | null = null;
+  let receiver: PhoneReceiver | null = null;
+  let lastPhoneStatus = 0;
   let tracker: HandTracker | null = null;
   let vfcHandle = 0;
   let rafHandle = 0;
@@ -112,6 +116,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const demoSeg2 = segButtons(DEMO_KINDS, 'good', onDemoKind);
   const demoRow = h('span', { class: 'row co-demorow', hidden: true }, h('span', { class: 'label' }, 'Demo learner'), demoSeg2.el);
   const camBtn = h('button', { class: 'btn primary' }, 'Start camera');
+  const phoneBtn = h('button', { class: 'btn', title: 'Stream a phone camera over your Wi-Fi (WebRTC, nothing leaves the network)' }, 'Use phone camera');
+  const qrPanel = h('div', { class: 'co-qr', hidden: true });
   const demoBtn = h('button', { class: 'btn' }, 'Run demo learner');
   const calBtn = h('button', { class: 'btn', title: 'Measure your hands and camera (3 s)' }, 'Calibrate');
   const calDemoBtn = h('button', { class: 'btn small', title: 'Calibrate with synthetic hands (no camera)' }, 'Demo calibration');
@@ -123,13 +129,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     { class: 'stage-empty co-empty' },
     h('div', { class: 'label' }, 'APPARATUS READY'),
     h('div', { class: 'co-empty-title' }, 'Hold both hands in view, then follow the cyan ghost.'),
-    h('div', { class: 'row', style: 'justify-content:center' }, camBtn, calBtn),
+    h('div', { class: 'row', style: 'justify-content:center' }, camBtn, phoneBtn, calBtn),
     h('div', { class: 'row', style: 'justify-content:center' }, demoBtn, demoSeg.el),
     h('div', { class: 'row', style: 'justify-content:center' }, calDemoBtn),
     startMsg,
   );
   const result = h('div', { class: 'co-result', hidden: true });
-  const stage = h('div', { class: 'stage co-stage' }, video, sceneCanvas, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, result);
+  const stage = h('div', { class: 'stage co-stage' }, video, sceneCanvas, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, qrPanel, result);
 
   const tipText = h('span', { class: 'co-tip-text' }, 'Tips appear here when you drift from the expert.');
   const tipBar = h('div', { class: 'co-tip', 'aria-live': 'polite' }, h('span', { class: 'label' }, 'NOTE ▸'), tipText);
@@ -273,15 +279,20 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- camera
   camBtn.addEventListener('click', () => void startCamera());
-  async function startCamera(): Promise<void> {
+  /** Starts coaching from the laptop webcam, or from `src` (a phone stream that is already connected). */
+  async function startCamera(src?: MediaStream): Promise<void> {
     if (mode === 'starting') return;
-    stopAll();
+    stopAll(!!src);
     mode = 'starting';
     camBtn.disabled = true;
-    startMsg.textContent = 'Requesting camera…';
+    startMsg.textContent = src ? 'Phone connected…' : 'Requesting camera…';
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera API here. Open the app on http://localhost or https.');
-      stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' }, audio: false });
+      if (src) stream = src;
+      else {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera API here. Open the app on http://localhost or https.');
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' }, audio: false });
+      }
+      phoneStream = src ?? null;
       if (disposed) return stopAll();
       video.srcObject = stream;
       await video.play();
@@ -294,6 +305,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       if (disposed || !stream) return stopAll();
       mode = 'camera';
       empty.hidden = true;
+      qrPanel.hidden = true;
       video.hidden = false;
       beginSession();
       scheduleCamera();
@@ -311,6 +323,81 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     } finally {
       camBtn.disabled = false;
     }
+  }
+
+  // ---------------------------------------------------------------- phone camera (WebRTC over the LAN)
+  phoneBtn.addEventListener('click', () => void startPhone());
+  async function startPhone(): Promise<void> {
+    await endRep();
+    stopAll();
+    empty.hidden = true;
+    result.hidden = true;
+    const rx = new PhoneReceiver();
+    receiver = rx;
+    const lan = await lanInfo();
+    if (receiver !== rx) return;
+    const url = phoneUrl(rx.room, lan);
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    const state = h('div', { class: 'co-qr-state mono' }, 'WAITING FOR THE PHONE…');
+    const cancel = h('button', { class: 'btn small' }, 'Cancel');
+    const notes: string[] = [];
+    if (!lan) notes.push('The signalling endpoint is not running. Start the app with “npm run phone” (or npm run dev) on this laptop.');
+    else {
+      if (!lan.ips.length) notes.push('No network address found. Connect this laptop to Wi-Fi.');
+      if (!lan.https) notes.push('Phones only allow the camera over HTTPS. Restart with “npm run phone”, which serves HTTPS with a local certificate.');
+      if (['localhost', '127.0.0.1'].includes(location.hostname) && lan.ips.length) notes.push(`The QR code points at ${lan.ips[0]}; the phone must be on the same Wi-Fi.`);
+    }
+    qrPanel.replaceChildren(
+      h('div', { class: 'label' }, 'PHONE CAMERA · SCAN TO CONNECT'),
+      h('div', { class: 'co-qr-code', html: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) }),
+      h('a', { class: 'co-qr-url mono', href: url, target: '_blank', rel: 'noopener' }, url),
+      h(
+        'ol',
+        { class: 'co-qr-steps' },
+        h('li', {}, 'Phone on the same Wi-Fi as this laptop.'),
+        h('li', {}, 'Scan the code with the phone’s camera and open the link.'),
+        h('li', {}, 'Accept the certificate warning (it is this laptop’s own local certificate), then tap Start camera.'),
+        h('li', {}, 'Prop the phone up facing your hands, about an arm’s length away.'),
+      ),
+      ...notes.map((n) => h('div', { class: 'note warn' }, n)),
+      h('div', { class: 'row', style: 'justify-content:center' }, state, cancel),
+    );
+    qrPanel.hidden = false;
+    cancel.addEventListener('click', () => {
+      stopAll();
+      empty.hidden = false;
+    });
+    try {
+      const s = await rx.connect((st) => {
+        const label: Record<string, string> = { waiting: 'WAITING FOR THE PHONE…', connecting: 'PHONE FOUND · CONNECTING…', connected: '● CONNECTED' };
+        state.textContent = label[st] ?? st.toUpperCase();
+        if ((st === 'failed' || st === 'disconnected') && phoneStream) toast(st === 'failed' ? 'The phone connection failed. Scan the code again.' : 'Phone connection interrupted…', 'err');
+      });
+      if (receiver !== rx || disposed) return;
+      await startCamera(s);
+      if ((mode as Mode) === 'camera') toast('Phone camera connected.');
+    } catch (e) {
+      if (receiver !== rx) return;
+      const msg = (e as Error).message;
+      if (msg !== 'cancelled') {
+        state.textContent = msg.toUpperCase();
+        toast(msg, 'err', 6000);
+      }
+    }
+  }
+
+  function sendPhoneStatus(): void {
+    if (!receiver || !phoneStream) return;
+    const now = performance.now();
+    if (now - lastPhoneStatus < 250) return;
+    lastPhoneStatus = now;
+    const n = engine.stepCount;
+    const done = engine.state === 'done';
+    const i = Math.min(engine.step, n - 1);
+    const live = done ? engine.total() : lastUpdate && engine.state === 'active' ? lastUpdate.live : undefined;
+    receiver.status({ step: done ? 'Rep complete' : `${i + 1}/${n} · ${P().steps[i]?.label ?? ''}`, live: live !== undefined && Number.isFinite(live) ? live : undefined, state: engine.state });
   }
 
   function scheduleCamera(): void {
@@ -592,12 +679,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     resetRepState();
   }
 
-  function stopAll(): void {
+  /** Stops every source. `keepPhone` keeps the WebRTC link (used when its stream takes over). */
+  function stopAll(keepPhone = false): void {
+    if (!keepPhone) {
+      receiver?.close();
+      receiver = null;
+      phoneStream = null;
+      qrPanel.hidden = true;
+    }
     if (vfcHandle && 'cancelVideoFrameCallback' in video) video.cancelVideoFrameCallback(vfcHandle);
     cancelAnimationFrame(rafHandle);
     vfcHandle = 0;
     rafHandle = 0;
-    stream?.getTracks().forEach((t) => t.stop());
+    if (stream !== phoneStream || !keepPhone) stream?.getTracks().forEach((t) => t.stop());
     stream = null;
     video.srcObject = null;
     mode = 'idle';
@@ -783,6 +877,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     hudL.innerHTML = `${mode === 'camera' ? `<span class="on">● ${phoneStream ? 'PHONE' : 'CAM'}</span>${calPanel ? ' CALIBRATION' : ''}` : mode === 'demo' ? `<span class="on">● DEMO</span> ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
     const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
     hudR.textContent = `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`;
+    sendPhoneStatus();
   }
 
   function renderScores(flash = -1): void {
