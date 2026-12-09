@@ -1,7 +1,7 @@
 // Copies the MediaPipe wasm runtime out of node_modules and downloads the
 // (free, key-less) hand landmarker model into public/mediapipe so the app
 // works fully offline afterwards. Idempotent.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +12,12 @@ const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 mkdirSync(join(out, 'wasm'), { recursive: true });
-for (const f of readdirSync(wasmSrc)) copyFileSync(join(wasmSrc, f), join(out, 'wasm', f));
+// only the classic (non-ES-module) build is used by FilesetResolver.forVisionTasks(path)
+for (const f of readdirSync(wasmSrc)) {
+  const dest = join(out, 'wasm', f);
+  if (f.includes('_module_')) rmSync(dest, { force: true });
+  else copyFileSync(join(wasmSrc, f), dest);
+}
 console.log(`[setup] copied wasm runtime -> public/mediapipe/wasm`);
 
 const modelPath = join(out, 'hand_landmarker.task');
