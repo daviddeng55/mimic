@@ -930,6 +930,15 @@ table.spec {
   width: min(360px, 40vw);
 }
 
+.co-headfields {
+  gap: 14px;
+  align-items: flex-end;
+}
+
+.co-learner {
+  width: min(200px, 30vw);
+}
+
 .co-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;

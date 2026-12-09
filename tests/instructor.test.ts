@@ -109,6 +109,12 @@ describe('I1: sample class runs through the real coach', () => {
     const r = d.reps.find((x) => x.skillId === knot.id)!;
     expect(r.frames.length).toBeGreaterThan(100);
     expect(r.frames.every((f) => f.s !== undefined && f.e !== undefined && f.e >= 0 && f.e < knot.frames.length)).toBe(true);
+    // replay alignment: each recorded expert frame lies inside the step the learner was on
+    for (const rr of d.reps.filter((x) => x.skillId === knot.id))
+      for (const f of rr.frames) {
+        const st = knot.steps[f.s!];
+        expect(f.e! >= st.start && f.e! < st.end).toBe(true);
+      }
     const rodRep = d.reps.find((x) => x.skillId === 'rod')!;
     expect(rodRep.frames.some((f) => f.a !== undefined)).toBe(true);
   });

@@ -18,7 +18,8 @@ import { hasAngleSteps, mirrorFrames, packAspect, stepDuration } from '../core/s
 import { HandTracking, type TrackResult } from '../core/tracking';
 import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive } from '../packs';
-import { ConsentError, currentLearner, getPrefs, hasConsent, saveRep, setCalibration, setConsent, setPrefs, type Learner, type Prefs } from '../store/db';
+import { ConsentError, currentLearner, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
+import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
@@ -106,6 +107,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const legend = h('div', { class: 'legend co-legend' }, h('span', { class: 'ex' }, h('i'), 'expert ghost'), h('span', { class: 'le' }, h('i'), 'you'), h('span', { class: 'at' }, h('i'), 'angles / spacing'));
 
   const packSelect = h('select', { 'aria-label': 'Skill pack' });
+  const learnerSelect = h('select', { 'aria-label': 'Learner' });
   const onDemoKind = (v: string) => {
     demoKind = v as DemoKind;
     demoSeg.set(v);
@@ -194,7 +196,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       'div',
       { class: 'co-head' },
       h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 04'), 'Live coach'),
-      h('label', { class: 'field co-pack' }, h('span', { class: 'label' }, 'Skill pack'), packSelect),
+      h(
+        'div',
+        { class: 'row co-headfields' },
+        h('label', { class: 'field co-learner', title: 'Reps and calibration are filed under this learner (see the instructor sheet)' }, h('span', { class: 'label' }, 'Learner'), learnerSelect),
+        h('label', { class: 'field co-pack' }, h('span', { class: 'label' }, 'Skill pack'), packSelect),
+      ),
     ),
     h(
       'div',
@@ -242,6 +249,40 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     packSelect.replaceChildren(...packs.map((p) => h('option', { value: p.id, selected: p.id === base.id }, `${p.name} · ${p.steps.length} steps`)));
   }
   packSelect.addEventListener('change', () => chooseActive(packSelect.value));
+
+  // ---------------------------------------------------------------- learner
+  const NEW = '__new__';
+  async function fillLearners(): Promise<void> {
+    const list = await listLearners().catch(() => [] as Learner[]);
+    const real = list.filter((l) => !l.sample);
+    if (!real.some((l) => l.id === learner.id)) real.unshift(learner);
+    learnerSelect.replaceChildren(...real.map((l) => h('option', { value: l.id, selected: l.id === learner.id }, l.name)), h('option', { value: NEW }, '+ New learner…'));
+  }
+  learnerSelect.addEventListener('change', async () => {
+    let id = learnerSelect.value;
+    if (id === NEW) {
+      const name = prompt('Learner name (stored only in this browser):')?.trim();
+      if (!name) {
+        learnerSelect.value = learner.id;
+        return;
+      }
+      id = uid('learner');
+      await saveLearner({ id, name: name.slice(0, 60), createdAt: new Date().toISOString() });
+    }
+    setCurrentLearnerId(id);
+  });
+  const onLearner = async () => {
+    await endRep();
+    learner = await currentLearner();
+    conv.reset();
+    if (learner.calibration) conv.preset(learner.calibration.swapped);
+    newEngine();
+    renderCalChip();
+    await fillLearners();
+    toast(`Coaching ${learner.name}.`);
+    if (mode === 'demo') startDemo();
+  };
+  window.addEventListener('mimic:learner', onLearner);
   const onActive = async () => {
     const next = await activePack();
     if (next.id === base.id) return;
@@ -1104,6 +1145,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   await fillPacks();
   renderCalChip();
+  void fillLearners();
   renderScores();
   renderSide(true);
   drawStage();
@@ -1119,6 +1161,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('mimic:active-pack', onActive);
+    window.removeEventListener('mimic:learner', onLearner);
   };
 }
 
