@@ -304,7 +304,8 @@ export function interWristPU(a: HandObs, b: HandObs, aspect: number): number {
 export function fitCanvas(c: HTMLCanvasElement, aspect: number, mirror: boolean): View {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cssW = c.clientWidth || 640;
-  const cssH = cssW / aspect;
+  // use the laid-out height when there is one so drawing is never stretched
+  const cssH = c.clientHeight || cssW / aspect;
   const w = Math.round(cssW * dpr);
   const h = Math.round(cssH * dpr);
   if (c.width !== w || c.height !== h) {

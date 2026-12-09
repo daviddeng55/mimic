@@ -60,6 +60,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let matchMs = 0;
   let lastFrameAt = 0;
   let lastSideRender = 0;
+  let warm = 0; // frames processed this session; the first few include MediaPipe warm-up
 
   // ---------------------------------------------------------------- elements
   const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
@@ -112,6 +113,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const stepMeter = h('div', { class: 'meter expert co-progress' }, h('i'));
   const liveNum = h('span', { class: 'co-live-num num' }, '—');
   const liveCaption = h('div', { class: 'label' }, 'Live match');
+  const pctEl = h('span', { class: 'co-pct' }, '%');
   const gauge = h('div', { class: 'co-gauge' }, h('i'), ...[0, 25, 50, 75, 100].map((x) => h('span', { style: `left:${x}%` }, String(x))));
   const stepScoreEl = h('span', { class: 'num' }, '—');
   const expertCanvas = h('canvas', { class: 'co-expert' });
@@ -147,7 +149,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           stepNo,
           stepLabel,
           stepMeter,
-          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, h('span', { class: 'co-pct' }, '%'))), h('div', { class: 'co-stepscore' }, h('div', { class: 'label' }, 'Step if ended now'), stepScoreEl)),
+          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, pctEl)), h('div', { class: 'co-stepscore' }, h('div', { class: 'label' }, 'Step if ended now'), stepScoreEl)),
           gauge,
         ),
         h('section', { class: 'frame' }, h('div', { class: 'frame-head' }, expertCap, h('span', { class: 'label' }, 'loop')), expertCanvas),
@@ -254,7 +256,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const now = performance.now();
       const raw = tracker.detect(video, now);
       const det = performance.now() - now;
-      detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
+      if (warm > 3) detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
       const t = (now - clock0) / 1000;
       const hands = stab.assign(raw).map((hd) => {
         const lm = hd.lm.slice();
@@ -334,6 +336,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     anchor = null;
     lastFrameAt = 0;
     fps = 0;
+    detMs = 0;
+    matchMs = 0;
+    warm = 0;
     engine.reset();
     resetRepState();
   }
@@ -407,7 +412,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- per frame
   function process(hands: HandObs[], t: number, now: number): void {
-    if (lastFrameAt) {
+    if (lastFrameAt && ++warm > 3) {
       const inst = 1000 / Math.max(1, now - lastFrameAt);
       fps = fps ? fps * 0.9 + inst * 0.1 : inst;
     }
@@ -474,6 +479,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     (stepMeter.firstElementChild as HTMLElement).style.width = `${prog * 100}%`;
     const live = u && engine.state === 'active' ? u.live : NaN;
     liveNum.textContent = engine.state === 'waiting' ? '—' : done ? fmtPct(engine.total()) : fmtPct(live);
+    pctEl.hidden = liveNum.textContent === '—';
     liveNum.style.color = done ? scoreColor(engine.total()) : scoreColor(live);
     liveCaption.textContent = done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match';
     (gauge.firstElementChild as HTMLElement).style.left = `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0))}%`;
@@ -543,8 +549,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- drawing
   function drawStage(): void {
+    if (stage.dataset.aspect !== String(aspect)) {
+      stage.dataset.aspect = String(aspect);
+      stage.style.aspectRatio = String(aspect);
+      // keep the whole stage on screen: width limited by the viewport height
+      stage.style.width = `min(100%, calc((100vh - 300px) * ${aspect.toFixed(4)}))`;
+    }
     const v = fitCanvas(overlay, aspect, prefs.mirror);
-    stage.style.aspectRatio = String(aspect);
     const ctx = overlay.getContext('2d')!;
     ctx.clearRect(0, 0, v.w, v.h);
     if (mode === 'demo' || mode === 'idle') {

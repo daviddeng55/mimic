@@ -857,7 +857,7 @@ table.spec {
   inset: 0;
   width: 100% !important;
   height: 100% !important;
-  object-fit: contain;
+  object-fit: fill;
 }
 
 .timeline {
@@ -927,7 +927,6 @@ table.spec {
 
 .co-stage {
   aspect-ratio: 4 / 3;
-  max-height: calc(100vh - 290px);
   margin: 0 auto;
   width: 100%;
 }
@@ -938,7 +937,8 @@ table.spec {
   inset: 0;
   width: 100% !important;
   height: 100% !important;
-  object-fit: cover;
+  /* the stage has the camera's exact aspect, so fill == no crop, and the overlay maps 1:1 */
+  object-fit: fill;
 }
 
 .co-video.mirrored {
@@ -1160,9 +1160,6 @@ table.spec {
 @media (max-width: 1100px) {
   .co-grid {
     grid-template-columns: 1fr;
-  }
-  .co-stage {
-    max-height: none;
   }
 }
 
