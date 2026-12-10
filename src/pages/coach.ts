@@ -22,7 +22,7 @@ import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types
 import { activePack, allPacks, chooseActive, demoPack, ROD_PACK } from '../packs';
 import { TOUR_SEC, TourBar } from '../ui/tour';
 import { ViewEstimator } from '../core/view';
-import { ConsentError, currentLearner, getMedia, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
+import { ConsentError, currentLearner, getMedia, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setActivePackId, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
 import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
 import { ExpertClip } from '../ui/expertClip';
@@ -988,7 +988,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           if (tour !== t) return;
           t.phase = 'rod';
           t.ui.show('3 / 3', 'Second skill: bend a rod to 45°, then 90°', 'Object-aware: a line detector finds the rod in the camera image and measures the bend live. Each target must be held within ±3°; overshoot and the coach says so.');
-          void tourDemo(ROD_PACK.id, 'sloppy');
+          void tourDemo(ROD_PACK.id, 'sloppy').then(() => {
+            // if the tab is closed during the demo, the next visit opens on the knot, not the rod
+            if (tour === t) setActivePackId(demoPack().id);
+          });
         }, 2600);
       }
     } else if (t.phase === 'rod' && ev.type === 'rep-complete') {

@@ -69,4 +69,10 @@ thing said.
   (`BEND +28°` / `EASE BACK 4°`); the written bend tip follows the live reading and turns into
   "On target: hold it there" once within tolerance (it used to keep "Bend about 45 degrees
   more" while the rod sat at 48°).
+- Screenshot pass 2 (10 commits after the first): all 12 scenes re-shot in docs/screenshots/night
+  (new: rod-arrow). The most confusing thing found: closing the tab during the demo's rod chapter
+  left the rod as the active pack, so the next visit opened on "Rod bend" instead of the knot.
+  The demo now keeps the knot stored as active throughout; e2e checks it (40/40).
+- Eval now reports *time to tip*: 6.1 s (dev) / 6.4 s (test) median from the start of a wrong
+  step to the right mistake named, p90 10 s.
 
