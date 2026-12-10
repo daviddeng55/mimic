@@ -109,6 +109,9 @@ export interface TraceRow {
   progress: number;
   stepScore: number;
   fullCost: number;
+  /** this frame's distance to the expert frame it is aligned to, and that frame (within the step) */
+  local: number;
+  stepFrame: number;
   events: string[];
 }
 
@@ -145,6 +148,8 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
       progress: u.progress,
       stepScore: u.stepScore,
       fullCost: u.dtw?.fullCost ?? NaN,
+      local: u.dtw?.local ?? NaN,
+      stepFrame: u.stepFrame,
       events: u.events.map((ev) => (ev.type === 'step-complete' || ev.type === 'step-timeout' ? `${ev.type}#${ev.result.index + 1}=${ev.result.score}` : ev.type === 'tip' ? `tip:${ev.tip.key}` : ev.type)),
     });
     t = camera.nextFrame(t);
