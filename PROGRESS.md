@@ -79,4 +79,7 @@ thing said.
   The demo now keeps the knot stored as active throughout; e2e checks it (40/40).
 - Eval now reports *time to tip*: 6.1 s (dev) / 6.4 s (test) median from the start of a wrong
   step to the right mistake named, p90 10 s.
+- Screenshot pass 3 (10 commits after pass 2): the most confusing thing left on the coach
+  sheet was the second percentage, labelled "Step if ended now", next to "Live match". It is
+  now "Step score so far", with a tooltip saying what each number means.
 

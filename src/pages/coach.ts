@@ -328,7 +328,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           stepNo,
           stepLabel,
           stepMeter,
-          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, pctEl)), h('div', { class: 'co-stepscore' }, h('div', { class: 'label' }, 'Step if ended now'), stepScoreEl)),
+          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, pctEl)), h('div', { class: 'co-stepscore', title: 'What this step scores if it ends now: the whole attempt so far against the expert. Live match is this moment only.' }, h('div', { class: 'label' }, 'Step score so far'), stepScoreEl)),
           gauge,
           angleRow,
         ),
