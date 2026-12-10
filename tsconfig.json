@@ -28,6 +28,7 @@
     "tests",
     "eval",
     "server",
+    "scripts",
     "vite.config.ts"
   ]
 }
