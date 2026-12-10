@@ -86,7 +86,7 @@ export const DEFAULT_COACH: CoachConfig = {
   pauseWhenNoHands: true,
   endScore: 70,
   diagnose: true,
-  settleSec: 1.5,
+  settleSec: 1.2,
   stillDist: 0.12,
   diagnoseMinSec: 1.5,
   diagnoseMinFrac: 0.8,
@@ -592,7 +592,7 @@ export class CoachEngine {
       const idleFor = t - Math.max(this.diagnosedAt, this.stepStartT);
       return this.activeTime >= Math.max(this.cfg.idleSec, this.cfg.idleFrac * expertDur) && idleFor >= Math.max(this.cfg.idleSec, this.cfg.idleFrac * expertDur);
     }
-    const settled = this.stillSince >= 0 && t - this.stillSince >= this.cfg.settleSec && this.movedSince;
+    const settled = this.movedSince && this.stillSince >= 0 && t - this.stillSince >= this.cfg.settleSec;
     const sinceLast = t - Math.max(this.diagnosedAt, this.stepStartT);
     const long = sinceLast >= Math.max(this.cfg.diagnoseMaxSec, this.cfg.diagnoseMaxFrac * expertDur);
     this.trigger = settled ? 2 : 3;

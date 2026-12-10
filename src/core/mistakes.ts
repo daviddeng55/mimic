@@ -72,15 +72,21 @@ export interface MistakeConfig {
   maxFrames: number;
   /** a movement template within this of "not started" wins the tie */
   tieMargin: number;
+  /** above offTrack, a mistake still wins if it beats every other template by this much … */
+  clearMargin: number;
+  /** … and costs no more than this */
+  offTrackHard: number;
 }
 
 export const DEFAULT_MISTAKE: MistakeConfig = {
-  offTrack: 0.5,
+  offTrack: 0.4,
   refineMargin: 0.02,
   gripMin: 0.18,
   moveMin: 0.35,
   maxFrames: 48,
-  tieMargin: 0.04,
+  tieMargin: 0.02,
+  clearMargin: 0.15,
+  offTrackHard: 0.65,
 };
 
 // ---------------------------------------------------------------- hand geometry in feature space
@@ -456,6 +462,11 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
   const word = inp.ctx?.sideWord ?? ((s: Side) => s.toLowerCase());
   const last = inp.learner[inp.learner.length - 1];
   const margin = Number.isFinite(second) ? second - bestC : 1;
+  // nothing explains the attempt well, and no mistake explains it clearly better than the others
+  const clear = best && bestC <= cfg.offTrackHard && margin >= cfg.clearMargin && bestC + cfg.clearMargin <= rightC;
+  if (Math.min(bestC, rightC) > cfg.offTrack && !clear) {
+    return { kind: 'off-track', key: 'off-track', text: `That's not this step. Watch the ghost do "${inp.label}", then copy it.`, cost: Math.min(bestC, rightC), margin, costs };
+  }
   if (!best || rightC <= bestC + cfg.refineMargin) {
     // the right movement explains it best: a detail is off
     const tip = bestTip(last, nearestExpert(last, inp.expert), inp.ctx);
@@ -467,9 +478,6 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
       margin: bestC - rightC,
       costs,
     };
-  }
-  if (bestC > cfg.offTrack) {
-    return { kind: 'off-track', key: 'off-track', text: `That's not this step. Watch the ghost do "${inp.label}", then copy it.`, cost: bestC, margin, costs };
   }
   const side = best.side;
   const sw = side ? word(side) : '';
