@@ -8,16 +8,20 @@ makes the moment better, the camera version is given as an alternative.
 <http://localhost:5173>. For a clean first-run experience use a private window. If you will
 show the phone camera, run `npm run phone` instead and open the `https://` URL it prints.
 
+**Fastest:** click **▶ 60-second demo** on the index sheet (or open `#/coach?demo=tour`). It runs
+by itself with captions: a learner ties the square knot and goes wrong, the coach names each
+mistake, draws an arrow to the fix and replays the step on the ghost, the learner gets it right;
+then the rod bend measured live; then an end card (*Try it with your camera*). It ends in about
+50 s. The script below is the same minute with you talking over it.
+
 | Time | Do | Say |
 |---|---|---|
-| **0:00** | Open the app. The first-run intro appears. | "Mimic learns a hand skill from **one** expert video and then coaches anyone through it, live, on a laptop or phone. Everything runs on this machine." |
-| **0:07** | **Next** → type a name → **Next** → **Start demo**. | "No camera needed for this. A simulated learner is about to tie a square knot." |
-| **0:12** | The coach sheet runs the demo learner. Point at the cyan dashed hands, then the score panel. | "Cyan is the expert, white is the learner. Each step is matched with dynamic time warping, so speed doesn't matter, only shape. Scores come in as each step finishes." |
-| **0:22** | Click **wrong** in the DEMO LEARNER row. Within ~5 s a tip appears in the NOTE bar (and is spoken if Voice tips is on), e.g. "Bring your hands closer together." | "When the learner drifts, it says what to fix: a short, specific tip, not just a red score." |
-| **0:30** | Switch the skill pack to **Rod bend 45° → 90°** (top right). The rod scene starts. | "Second skill: it's object-aware. A line detector finds the rod and measures the bend, here graded 45° then 90° ± 3°. A stand-in for conduit bending." |
-| **0:40** | Tab **06 Instructor**. Point at the tile "Most-failed step" and the FINDING line. | "The instructor sees the whole class. Ben keeps failing step 4: he's tying a granny knot." |
-| **0:47** | Click **Replay** on a row with an orange `47*`. | "Replay any rep against the expert ghost, so you can see exactly where it goes wrong." |
-| **0:53** | Close the replay, scroll to **Schedule G**, click **Download dataset (.zip)**. | "And every rep exports as a LeRobot dataset with a dataset card: human demonstrations for training robots, from the same sessions." |
+| **0:00** | Open the app. The first-run intro appears. Choose **Watch the 60-second demo** (page 3), or close it and click **▶ 60-second demo**. | "Mimic learns a hand skill from **one** expert video and then coaches anyone through it, live, on a laptop or phone. Everything runs on this machine." |
+| **0:05** | The knot starts. Point at the cyan dashed hands, then the white ones. | "Cyan is the expert, white is the learner. Each step is matched with dynamic time warping, so speed doesn't matter, only shape." |
+| **0:10** | The first mistake: the caption says *what went wrong*, an amber arrow points from the learner's hand to the ghost's, the ghost replays the step, the NOTE bar shows the tip. | "Not just a red score: it says what's wrong (here the hand is open, it should grip) and points at the fix." |
+| **0:14** | The caption turns to *fixed*. Two more mistakes follow (a flipped palm, an unfinished pull). | "The learner took the tip, and the step passes. One tip at a time, spoken if Voice tips is on." |
+| **0:36** | The rod chapter. Point at the angle readout and the target arc. | "Second skill, object-aware: it finds the rod and measures the bend live, graded 45° then 90° ± 3°. A stand-in for conduit bending." |
+| **0:50** | End card. Click **Close**, tab **06 Instructor**, point at "Most-failed step". | "The instructor sees the whole class, can replay any rep against the ghost, and export every rep as a LeRobot dataset." |
 | **1:00** | — | "One video in, a coach out." |
 
 ## Camera alternatives (if you have 15 more seconds)

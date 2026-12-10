@@ -19,7 +19,8 @@ import { retargetPack } from '../core/retarget';
 import { hasAngleSteps, mirrorFrames, packAspect, stepDuration } from '../core/skillpack';
 import { HandTracking, type TrackResult } from '../core/tracking';
 import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types';
-import { activePack, allPacks, chooseActive } from '../packs';
+import { activePack, allPacks, chooseActive, demoPack, ROD_PACK } from '../packs';
+import { TOUR_SEC, TourBar } from '../ui/tour';
 import { ConsentError, currentLearner, getMedia, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
 import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
@@ -83,6 +84,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let lastVideoTime = -1;
   // demo
   let demoFrames: HandFrame[] = [];
+  /** the self-running 60-second demo (knot with the mistakes learner → rod bend → end card) */
+  let tour: { ui: TourBar; t0: number; phase: 'knot' | 'knot-done' | 'rod' | 'end'; timer: number; fixStep: number } | null = null;
+  /** set while the tour itself restarts the demo, so stopAll() leaves the tour running */
+  let tourOwns = false;
   /** the closed-loop "mistakes" demo learner (shipped square-knot demo only) */
   let demoLearner: import('../sim/demoLearner').DemoLearner | null = null;
   let demoStart = 0;
@@ -913,6 +918,117 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     rafHandle = requestAnimationFrame(tick);
   }
 
+  // ---------------------------------------------------------------- 60-second demo
+  /** Makes `id` the coached pack right away (without waiting for the active-pack event). */
+  async function usePack(id: string): Promise<void> {
+    if (base.id === id) return;
+    await endRep();
+    if (watching) stopWatch(false);
+    base = id === ROD_PACK.id ? ROD_PACK : demoPack();
+    newEngine();
+    chooseActive(id); // tells the rest of the app; onActive sees base already switched
+    await fillPacks();
+    await loadMedia();
+  }
+
+  function setDemoKind(k: DemoKind): void {
+    demoKind = k;
+    demoSeg.set(k);
+    demoSeg2.set(k);
+  }
+
+  async function tourDemo(packId: string, kind: DemoKind): Promise<void> {
+    tourOwns = true;
+    try {
+      await usePack(packId);
+      setDemoKind(kind);
+      result.hidden = true;
+      startDemo();
+    } finally {
+      tourOwns = false;
+    }
+  }
+
+  async function startTour(): Promise<void> {
+    stopTour();
+    const ui = new TourBar(() => void endTour(false));
+    stage.append(ui.el);
+    const t: NonNullable<typeof tour> = { ui, t0: performance.now(), phase: 'knot', timer: 0, fixStep: -1 };
+    tour = t;
+    ui.show('1 / 3', 'One expert video, one learner', 'Cyan dashed hands: the expert, taken from one tutorial video. White: a learner tying a square knot (simulated, so no camera is needed). Watch what the coach says when they go wrong.');
+    t.timer = window.setInterval(() => {
+      if (tour !== t || t.phase === 'end') return;
+      const sec = (performance.now() - t.t0) / 1000;
+      ui.tick(sec);
+      if (sec > TOUR_SEC + 4) void finishTour();
+    }, 200);
+    await tourDemo(demoPack().id, 'mistakes');
+  }
+
+  function tourEvent(ev: CoachEvent): void {
+    const t = tour!;
+    if (t.phase === 'knot') {
+      if (ev.type === 'tip' && ev.tip.mistake && ev.tip.mistake !== 'refine') {
+        t.fixStep = ev.step;
+        t.ui.show('2 / 3', `Step ${ev.step + 1}: what went wrong`, `The coach names the mistake, “${ev.tip.text}”, points at the fix with the amber arrow and replays the step on the ghost. One tip at a time, spoken if Voice tips is on.`);
+      } else if (ev.type === 'step-complete' && ev.result.index === t.fixStep) {
+        t.ui.show('2 / 3', `Step ${ev.result.index + 1}: fixed`, `The learner took the tip: step ${ev.result.index + 1} passed at ${fmtPct(ev.result.score)} % on the next try. Every step is matched with time warping, so speed doesn’t matter, only shape.`);
+        t.fixStep = -1;
+      } else if (ev.type === 'rep-complete') {
+        t.phase = 'knot-done';
+        setTimeout(() => {
+          if (tour !== t) return;
+          t.phase = 'rod';
+          t.ui.show('3 / 3', 'Second skill: bend a rod to 45°, then 90°', 'Object-aware: a line detector finds the rod in the camera image and measures the bend live. Each target must be held within ±3°; overshoot and the coach says so.');
+          void tourDemo(ROD_PACK.id, 'sloppy');
+        }, 2600);
+      }
+    } else if (t.phase === 'rod' && ev.type === 'rep-complete') {
+      setTimeout(() => {
+        if (tour === t) void finishTour();
+      }, 1800);
+    }
+  }
+
+  async function finishTour(): Promise<void> {
+    const t = tour;
+    if (!t || t.phase === 'end') return;
+    t.phase = 'end';
+    result.hidden = true; // the end card replaces the rep panel
+    t.ui.tick(TOUR_SEC);
+    t.ui.end('One expert video in, a live coach out.', 'Point your webcam at your hands to try the square knot yourself: the 3-second calibration measures your hands first. Or extract a new skill from any tutorial video on sheet 02.', [
+      { label: 'Try it with your camera', primary: true, on: () => void endTour(true) },
+      { label: 'Watch again', on: () => void startTour() },
+      { label: 'Close', on: () => void endTour(false) },
+    ]);
+  }
+
+  /** Leaves the demo: back to the knot, and the camera if asked. */
+  async function endTour(camera: boolean): Promise<void> {
+    if (!tour) return;
+    stopTour();
+    tourOwns = true;
+    try {
+      stopAll();
+      await usePack(demoPack().id);
+      setDemoKind('good');
+      result.hidden = true;
+      empty.hidden = false;
+      renderSide(true);
+      drawStage();
+    } finally {
+      tourOwns = false;
+    }
+    if (camera) await startCalibration();
+  }
+
+  function stopTour(): void {
+    if (!tour) return;
+    clearInterval(tour.timer);
+    tour.ui.el.remove();
+    tour = null;
+  }
+
   /**
    * The "mistakes" demo: a simulated learner makes a real mistake on most steps, the coach names
    * it (tip, arrow, ghost replay), and the learner takes the tip on the next attempt.
@@ -1065,6 +1181,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     mode = 'idle';
     demoRow.hidden = true;
     rodDemo = false;
+    if (!tourOwns) stopTour();
     sceneCanvas.hidden = true;
     lastBend = null;
     stopSpeaking();
@@ -1212,6 +1329,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   function handleEvents(events: CoachEvent[]): void {
     for (const ev of events) {
+      if (tour) tourEvent(ev);
       switch (ev.type) {
         case 'rep-start':
           repStatus.textContent = 'Rep in progress…';
@@ -1220,6 +1338,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         case 'step-timeout':
           renderScores(ev.result.index);
           if (ev.type === 'step-timeout') setTip(`Step ${ev.result.index + 1} timed out — moving on.`, false);
+          else {
+            // an old tip must not linger once the step is done: say how it went and what is next
+            const nextStep = base.steps[ev.result.index + 1];
+            setNote(`Step ${ev.result.index + 1} done · ${fmtPct(ev.result.score)} %.${nextStep ? ` Next: ${nextStep.label}.` : ''}`);
+          }
           break;
         case 'tip':
           setTip(ev.tip.text, true);
@@ -1228,12 +1351,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           if (demoLearner && ev.tip.mistake && ev.tip.mistake !== 'refine') demoLearner.heard(ev.step);
           break;
         case 'rep-complete':
+          setNote(`Rep complete · ${fmtPct(ev.total)} %.`);
           renderScores();
           showResult(ev.total);
           void persistRep(true);
           break;
       }
     }
+  }
+
+  /** A quiet status line in the note bar (not a tip: no highlight, not spoken). */
+  function setNote(text: string): void {
+    tipText.textContent = text;
+    tipBar.classList.remove('hot');
   }
 
   function setTip(text: string, say: boolean): void {
@@ -1641,7 +1771,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const demo = q.get('demo');
     const start = q.get('start');
     if (demo || start) history.replaceState(null, '', '#/coach');
-    if (demo && (DEMO_KINDS as string[]).includes(demo)) {
+    if (demo === 'tour') void startTour();
+    else if (demo && (DEMO_KINDS as string[]).includes(demo)) {
       onDemoKind(demo);
       startDemo();
     } else if (start === 'calibrate') void startCalibration();

@@ -170,8 +170,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       'div',
       { class: 'row home-demo' },
       h('span', { class: 'label' }, 'NO CAMERA? ▸'),
-      h('button', { class: 'btn primary', onclick: (e: Event) => void startDemo(e.currentTarget as HTMLButtonElement) }, 'Run the demo'),
-      h('span', { class: 'dim', style: 'font-size:12px' }, 'A simulated learner ties the knot while the coach scores it; a sample class fills the instructor sheet.'),
+      h('button', { class: 'btn primary', onclick: (e: Event) => void startDemo(e.currentTarget as HTMLButtonElement) }, '▶ 60-second demo'),
+      h('span', { class: 'dim', style: 'font-size:12px' }, 'A simulated learner ties the knot and goes wrong; the coach names each mistake, points at the fix, and the learner gets it right. Then the rod bend. A sample class fills the instructor sheet.'),
       h('span', { style: 'flex:1' }),
       h('button', { class: 'linkish', onclick: () => void import('../ui/onboarding').then((m) => m.openOnboarding()) }, 'Show the intro again'),
     ),
@@ -267,7 +267,7 @@ async function startDemo(btn: HTMLButtonElement): Promise<void> {
     /* storage unavailable: the demo still runs */
   }
   chooseActive(demoPack().id);
-  location.hash = '#/coach?demo=good';
+  location.hash = '#/coach?demo=tour';
 }
 
 

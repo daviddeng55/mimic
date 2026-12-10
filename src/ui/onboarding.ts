@@ -80,14 +80,14 @@ export async function openOnboarding(): Promise<void> {
         'div',
         { class: 'ob-choices' },
         choice('A', 'Calibrate and practise', 'Turns on your camera, measures your hands for 3 seconds, then coaches the square knot.', 'Calibrate', () => finish('#/coach?start=calibrate')),
-        choice('B', 'Watch the demo', 'No camera needed: a simulated learner ties the knot and makes mistakes; the coach names each one, points at it, and the learner fixes it. Also loads a sample class for the instructor sheet.', 'Start demo', async () => {
+        choice('B', 'Watch the 60-second demo', 'No camera needed: a simulated learner ties the knot and makes mistakes; the coach names each one, points at the fix, and the learner gets it right. Then a rod bend measured live. Also loads a sample class for the instructor sheet.', 'Start demo', async () => {
           try {
             await ensureSampleClass();
           } catch {
             /* storage unavailable: the demo still runs */
           }
           // a left-hander's demo learner ties the mirror image, so the demo fits their setting
-          finish(hands === 'left' ? '#/coach?demo=lefty' : '#/coach?demo=mistakes');
+          finish(hands === 'left' ? '#/coach?demo=lefty' : '#/coach?demo=tour');
         }),
         choice('C', 'Look around first', 'Go to the index sheet. Everything is reachable from the tabs at the top.', 'Close', () => finish(null)),
       ),

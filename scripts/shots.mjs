@@ -93,6 +93,24 @@ const SCENES = {
     await until(p, () => /Close your|Turn your|Keep going|Other way|Swap roles|Move your|Wrong fingers|next step|step before|not this step|Start the move/.test(document.querySelector('.co-tip-text')?.textContent ?? ''), 40000);
     await sleep(900);
   },
+  /** the 60-second demo, mid-way: a named mistake with its caption */
+  async 'tour-mistake'(p, url) {
+    await p.goto(`${url}/#/coach?demo=tour`);
+    await until(p, () => /what went wrong/.test(document.querySelector('.co-tour-title')?.textContent ?? ''), 40000);
+    await sleep(700);
+  },
+  /** the 60-second demo, the rod chapter */
+  async 'tour-rod'(p, url) {
+    await p.goto(`${url}/#/coach?demo=tour`);
+    await until(p, () => /Second skill/.test(document.querySelector('.co-tour-title')?.textContent ?? ''), 70000);
+    await sleep(5000);
+  },
+  /** the 60-second demo's end card */
+  async 'tour-end'(p, url) {
+    await p.goto(`${url}/#/coach?demo=tour`);
+    await until(p, () => !!document.querySelector('.co-tour.done'), 90000);
+    await sleep(500);
+  },
   async 'coach-good'(p, url) {
     await p.goto(`${url}/#/coach`);
     await sleep(1200);
