@@ -13,11 +13,17 @@ export class OneEuro {
 
   constructor(
     private readonly dim: number,
-    private readonly minCutoff = 1.0,
-    private readonly beta = 40,
+    private minCutoff = 1.0,
+    private beta = 40,
     private readonly dCutoff = 1,
   ) {
     this.dx = new Float64Array(dim);
+  }
+
+  /** Changes the smoothing (e.g. heavier for a noisy camera) without losing the filter state. */
+  setParams(minCutoff: number, beta: number): void {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
   }
 
   reset(): void {

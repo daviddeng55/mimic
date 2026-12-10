@@ -13,10 +13,10 @@
  "falseFail": 0.005689900426742532,
  "repAccuracy": 1,
  "firstTry": 0.9800853485064012,
- "latencyMedian": -0.22504799956998411,
- "latencyP90": -0.02967533140305001,
- "meanRight": 90.99302987197733,
- "meanWrong": 54.97625754527166,
+ "latencyMedian": -0.21312784970873366,
+ "latencyP90": -0.0296201745871727,
+ "meanRight": 91.11223328591757,
+ "meanWrong": 55.09999999999999,
  "byKind": {
   "right": {
    "n": 703,

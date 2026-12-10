@@ -31,6 +31,12 @@ export interface TrackOptions {
   lostSec: number;
   minCutoff: number;
   beta: number;
+  /** measured landmark jitter (palm widths) below which the 1€ settings above apply as they are */
+  jitterLo: number;
+  /** jitter at which the noisy-camera settings apply in full */
+  jitterHi: number;
+  noisyMinCutoff: number;
+  noisyBeta: number;
 }
 
 export const DEFAULT_TRACK: TrackOptions = {
@@ -42,6 +48,10 @@ export const DEFAULT_TRACK: TrackOptions = {
   lostSec: 2.5,
   minCutoff: 1,
   beta: 40,
+  jitterLo: 0.15,
+  jitterHi: 0.25,
+  noisyMinCutoff: 0.35,
+  noisyBeta: 12,
 };
 
 export interface TrackResult {
@@ -60,10 +70,53 @@ function wristAndPalm(lm: ArrayLike<number>, aspect: number): [number, number, n
   return [iso[0], iso[1], palmSize(iso)];
 }
 
+/**
+ * Landmark jitter of the live stream, in palm widths: the median over landmarks of the second
+ * difference |x(t) − 2x(t−1) + x(t−2)| (white noise σ gives √6·σ; smooth movement adds little at
+ * 30 fps). A slow running median of those per-frame values, so a few fast moves do not count.
+ */
+export class JitterMeter {
+  private prev: Float64Array | null = null;
+  private prev2: Float64Array | null = null;
+  private samples: number[] = [];
+  private pos = 0;
+  /** current estimate (palm widths), NaN until enough frames */
+  value = NaN;
+
+  constructor(private readonly window = 90) {}
+
+  reset(): void {
+    this.prev = this.prev2 = null;
+  }
+
+  push(lm: ArrayLike<number>, palm: number): void {
+    const cur = Float64Array.from(lm as ArrayLike<number>);
+    if (this.prev && this.prev2 && palm > 0) {
+      const d: number[] = [];
+      for (let i = 0; i < 21; i++) {
+        const ax = cur[i * 3] - 2 * this.prev[i * 3] + this.prev2[i * 3];
+        const ay = cur[i * 3 + 1] - 2 * this.prev[i * 3 + 1] + this.prev2[i * 3 + 1];
+        d.push(Math.hypot(ax, ay) / palm);
+      }
+      d.sort((a, b) => a - b);
+      const v = d[10];
+      if (this.samples.length < this.window) this.samples.push(v);
+      else this.samples[this.pos++ % this.window] = v;
+      if (this.samples.length >= 15) {
+        const s = [...this.samples].sort((a, b) => a - b);
+        this.value = s[s.length >> 1];
+      }
+    }
+    this.prev2 = this.prev;
+    this.prev = cur;
+  }
+}
+
 export class HandTracking {
   readonly opts: TrackOptions;
   private stab = new HandSideStabilizer();
   private filters: Record<Side, OneEuro>;
+  private meters: Record<Side, JitterMeter> = { Left: new JitterMeter(), Right: new JitterMeter() };
   private last: Partial<Record<Side, { hand: HandObs; t: number }>> = {};
   private pending: Partial<Record<Side, { x: number; y: number; t: number }>> = {};
   /** typical time between frames (s), learned from the stream */
@@ -75,7 +128,26 @@ export class HandTracking {
     this.filters = { Left: new OneEuro(63, this.opts.minCutoff, this.opts.beta), Right: new OneEuro(63, this.opts.minCutoff, this.opts.beta) };
   }
 
+  /**
+   * Smooths harder on a noisy camera (dim light, a poor webcam): the 1€ settings move from
+   * (minCutoff, beta) at jitterLo to (noisyMinCutoff, noisyBeta) at jitterHi and a little beyond.
+   */
+  private adapt(side: Side): void {
+    const o = this.opts;
+    const j = this.jitter;
+    const k = Number.isFinite(j) && o.jitterHi > o.jitterLo ? Math.max(0, Math.min(1.5, (j - o.jitterLo) / (o.jitterHi - o.jitterLo))) : 0;
+    this.filters[side].setParams(Math.max(0.2, o.minCutoff + (o.noisyMinCutoff - o.minCutoff) * k), Math.max(5, o.beta + (o.noisyBeta - o.beta) * k));
+  }
+
+  /** landmark jitter of the stream (palm widths, see JitterMeter), NaN until measured */
+  get jitter(): number {
+    const v = [this.meters.Left.value, this.meters.Right.value].filter((x) => Number.isFinite(x));
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN;
+  }
+
   reset(): void {
+    this.meters.Left.reset();
+    this.meters.Right.reset();
     this.stab.reset();
     this.filters.Left.reset();
     this.filters.Right.reset();
@@ -131,6 +203,9 @@ export class HandTracking {
         }
       }
       delete this.pending[hd.side];
+      toIsotropic(hd.lm, aspect, 'facing', iso);
+      this.meters[hd.side].push(iso, palmSize(iso));
+      this.adapt(hd.side);
       const lm = hd.lm.slice();
       if (filter) this.filters[hd.side].filter(lm, t);
       const obs = { side: hd.side, score: hd.score, lm };

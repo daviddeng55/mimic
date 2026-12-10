@@ -12,7 +12,7 @@
 import { Calibrator, type Calibration } from '../src/core/calibration';
 import { gaussian, mulberry32, renderHand, type HandPose } from '../src/core/fixture';
 import { HandedCoach } from '../src/core/handedCoach';
-import { HANDED_OPTIONS, VIEW } from './overrides';
+import { CAM_STRESS, HANDED_OPTIONS, VIEW } from './overrides';
 import { FAIL_BELOW } from '../src/core/instructor';
 import { retargetPack } from '../src/core/retarget';
 import { HandTracking } from '../src/core/tracking';
@@ -125,6 +125,21 @@ export interface TraceRow {
   events: string[];
 }
 
+/** Applies EVAL_CAM (camera stress) to a learner camera. */
+function stressCam(c: CameraSpec): CameraSpec {
+  const x = CAM_STRESS;
+  if (!x) return c;
+  return {
+    ...c,
+    fps: x.fps ?? c.fps,
+    frameDrop: x.frameDrop ?? c.frameDrop,
+    frameJitter: x.frameJitter ?? c.frameJitter,
+    noise: c.noise * (x.noiseX ?? 1),
+    dropout: c.dropout * (x.dropoutX ?? 1),
+    wobble: c.wobble * (x.wobbleX ?? 1),
+  };
+}
+
 export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: TraceRow) => void): AttemptOutcome {
   const rand = mulberry32(spec.seed);
   const skill = skillById(spec.skill);
@@ -133,7 +148,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const tracking = new HandTracking();
   const learner = new SimLearner(skill, spec.plan, spec.human, rand);
   const rest = spec.restOther && skill.hands.length === 1 ? RESTING : null;
-  const camera = new SimCamera(VIEW ? { ...spec.cam, ...VIEW } : spec.cam, { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
+  const camera = new SimCamera(stressCam(VIEW ? { ...spec.cam, ...VIEW } : spec.cam), { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
   const finishedAt = spec.plan.map(() => NaN);
   const liveAt = spec.plan.map(() => NaN);
   const diags: string[][] = spec.plan.map(() => []);
