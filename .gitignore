@@ -4,3 +4,4 @@ public/mediapipe
 *.log
 .DS_Store
 coverage
+eval/scratch*.eval.ts

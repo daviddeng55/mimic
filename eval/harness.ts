@@ -55,6 +55,12 @@ export interface StepOutcome {
   latency: number;
   /** live match % on the frame the step finished */
   liveAtEnd: number;
+  /** the first mistake the coach named during this step (core/mistakes.ts), null if none */
+  diag: string | null;
+  /** every mistake tip spoken during the step, in order */
+  diags: string[];
+  /** template costs behind the first diagnosis */
+  diagCosts?: Record<string, number>;
 }
 
 export interface AttemptOutcome {
@@ -126,6 +132,8 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const camera = new SimCamera(spec.cam, { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
   const finishedAt = spec.plan.map(() => NaN);
   const liveAt = spec.plan.map(() => NaN);
+  const diags: string[][] = spec.plan.map(() => []);
+  const diagCosts: (Record<string, number> | undefined)[] = spec.plan.map(() => undefined);
   const cap = 30 + spec.plan.length * 45;
   let t = 0;
   let prev = 0;
@@ -135,7 +143,10 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
     const tr = tracking.process(camera.capture(pose, t), t, spec.cam.aspect);
     const u = coach.push({ t, hands: tr.hands }, spec.cam.aspect);
     for (const ev of u.events)
-      if (ev.type === 'step-complete' || ev.type === 'step-timeout') {
+      if (ev.type === 'tip' && ev.tip.mistake) {
+        if (!diags[ev.step]?.length) diagCosts[ev.step] = ev.tip.costs;
+        diags[ev.step]?.push(ev.tip.mistake);
+      } else if (ev.type === 'step-complete' || ev.type === 'step-timeout') {
         finishedAt[ev.result.index] = t;
         liveAt[ev.result.index] = u.live;
       }
@@ -150,7 +161,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
       fullCost: u.dtw?.fullCost ?? NaN,
       local: u.dtw?.local ?? NaN,
       stepFrame: u.stepFrame,
-      events: u.events.map((ev) => (ev.type === 'step-complete' || ev.type === 'step-timeout' ? `${ev.type}#${ev.result.index + 1}=${ev.result.score}` : ev.type === 'tip' ? `tip:${ev.tip.key}` : ev.type)),
+      events: u.events.map((ev) => (ev.type === 'step-complete' || ev.type === 'step-timeout' ? `${ev.type}#${ev.result.index + 1}=${ev.result.score}` : ev.type === 'tip' ? `tip:${ev.tip.key}${ev.tip.mistake ? `(${ev.tip.mistake})` : ''}` : ev.type)),
     });
     t = camera.nextFrame(t);
   }
@@ -168,6 +179,9 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
       attempts: learner.log.attempts[k],
       latency: finishedAt[k] - learner.log.firstDone[k],
       liveAtEnd: liveAt[k],
+      diag: diags[k][0] ?? null,
+      diags: diags[k],
+      diagCosts: diagCosts[k],
     };
   });
   return {

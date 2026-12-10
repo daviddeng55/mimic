@@ -11,6 +11,13 @@ export interface Diagnosis {
   key: string;
   text: string;
   severity: number;
+  /** set when the tip names a mistake in the attempt (core/mistakes.ts) */
+  mistake?: import('./mistakes').MistakeKind | 'refine';
+  /** the hand (and finger) the tip is about, for the arrow on the ghost */
+  side?: Side;
+  finger?: number;
+  /** template costs behind a mistake tip (diagnostics) */
+  costs?: Record<string, number>;
 }
 
 export interface TipContext {

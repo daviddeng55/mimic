@@ -9,6 +9,7 @@ import { StreamingDTW, type StreamState } from './dtw';
 import { costToScore, DEFAULT_C50, weightedTotal } from './scoring';
 import { packAspect, stepDuration } from './skillpack';
 import { bestTip, type Diagnosis, type TipContext } from './tips';
+import { buildTemplates, DEFAULT_MISTAKE, diagnoseAttempt, type MistakeConfig, type Template } from './mistakes';
 import type { HandFrame, HandObs, Side, SkillPack, StepResult } from './types';
 
 export interface CoachConfig {
@@ -44,6 +45,28 @@ export interface CoachConfig {
    * better, so a movement that sweeps past the end pose on its way elsewhere would complete.
    */
   endScore: number;
+  /**
+   * Mistake diagnosis: when an attempt stops (the learner holds still this long, s) without the
+   * step completing, the coach names what went wrong. Set `diagnose` false to turn it off.
+   */
+  diagnose: boolean;
+  settleSec: number;
+  /** pose change (frame distance between the last 0.2 s and the 0.2 s before) that still counts as still */
+  stillDist: number;
+  /** no diagnosis before this much active time in the step, nor before this fraction of the expert's duration */
+  diagnoseMinSec: number;
+  diagnoseMinFrac: number;
+  /** a learner who never holds still is diagnosed anyway after this long (s, and × expert duration) */
+  diagnoseMaxSec: number;
+  diagnoseMaxFrac: number;
+  /** a learner who has not moved at all since the step began is told to start after this long (s, and × expert duration) */
+  idleSec: number;
+  idleFrac: number;
+  /** the learner has started the step once their pose is this far from where they began it,
+   *  as a fraction of how far the expert's pose travels in the step (and at least `movedMin`) */
+  movedFrac: number;
+  movedMin: number;
+  mistake: MistakeConfig;
 }
 
 export const DEFAULT_COACH: CoachConfig = {
@@ -62,6 +85,18 @@ export const DEFAULT_COACH: CoachConfig = {
   holdMissingSec: 0.4,
   pauseWhenNoHands: true,
   endScore: 70,
+  diagnose: true,
+  settleSec: 1.5,
+  stillDist: 0.12,
+  diagnoseMinSec: 1.5,
+  diagnoseMinFrac: 0.8,
+  diagnoseMaxSec: 10,
+  diagnoseMaxFrac: 4,
+  idleSec: 4,
+  idleFrac: 2,
+  movedFrac: 0.4,
+  movedMin: 0.08,
+  mistake: DEFAULT_MISTAKE,
 };
 
 export type CoachEvent =
@@ -100,6 +135,9 @@ export interface AngleUpdate {
 }
 
 const RING = 20;
+const expertDurOf = (p: SkillPack, i: number) => stepDuration(p, i);
+/** learner frames kept for the mistake diagnosis (≈ 20 s at 30 fps) */
+const ATTEMPT_MAX = 600;
 
 export class CoachEngine {
   readonly cfg: CoachConfig;
@@ -139,6 +177,23 @@ export class CoachEngine {
   private bestAbs = Infinity;
   private lostSince = -1;
   private lastFreshT = -Infinity;
+  // mistake diagnosis
+  private templates: (Template[] | null)[] = [];
+  /** how far the expert's pose travels from its start in each step (frame distance) */
+  private excursion: number[] = [];
+  private attempt: Float32Array[] = [];
+  private attemptT: number[] = [];
+  private stillSince = -1;
+  private diagnosedAt = -Infinity;
+  /** the learner has moved since the last diagnosis (a new attempt) */
+  private movedSince = true;
+  private startPose: Float32Array | null = null;
+  /** largest distance from the step's starting pose so far (diagnostics) */
+  startDrift = 0;
+  /** what triggered the last diagnosis: 1 idle, 2 settled, 3 long (diagnostics) */
+  private trigger = 0;
+  /** last mistake named in this step */
+  lastMistake: Diagnosis | null = null;
 
   constructor(
     readonly pack: SkillPack,
@@ -185,6 +240,14 @@ export class CoachEngine {
     this.holdErrs = [];
     this.bestAbs = Infinity;
     this.angleFilter.reset();
+    this.attempt = [];
+    this.attemptT = [];
+    this.stillSince = -1;
+    this.diagnosedAt = -Infinity;
+    this.movedSince = false;
+    this.startPose = null;
+    this.startDrift = 0;
+    this.lastMistake = null;
     if (i < this.expert.length && this.expert[i].length) this.dtw = new StreamingDTW(this.expert[i], frameDistance);
   }
 
@@ -346,6 +409,8 @@ export class CoachEngine {
     this.ringPos = (this.ringPos + 1) % RING;
     this.ringN = Math.min(RING, this.ringN + 1);
 
+    this.trackAttempt(f, t);
+
     const cost = st.fullCost;
     const atEnd =
       st.progress >= this.cfg.completeProgress &&
@@ -380,6 +445,18 @@ export class CoachEngine {
     if (this.activeTime > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
       this.finishStep(t, false, events);
       return update;
+    }
+
+    // a stopped (or long) attempt that did not complete: name the mistake
+    if (this.cfg.diagnose && this.dueDiagnosis(t, expertDur)) {
+      const tip = this.diagnoseMistake(t);
+      if (tip) {
+        this.lastTipAt = t;
+        this.lastTipKey = tip.key;
+        this.lowSince = -1;
+        events.push({ type: 'tip', tip, step: this.step });
+        return update;
+      }
     }
 
     // tips
@@ -457,6 +534,102 @@ export class CoachEngine {
       }
     } else this.lowSince = -1;
     return update;
+  }
+
+  /** Keeps the attempt's frames and whether the learner is holding still. */
+  private trackAttempt(f: Float32Array, t: number): void {
+    this.attempt.push(Float32Array.from(f));
+    this.attemptT.push(t);
+    if (this.attempt.length > ATTEMPT_MAX) {
+      this.attempt.shift();
+      this.attemptT.shift();
+    }
+    const n = this.attempt.length;
+    // still: the last 0.25 s and a 0.25 s window half a second earlier are the same pose (a
+    // longer baseline than one frame, so slow movement is not mistaken for holding still)
+    let a = n - 1;
+    while (a > 0 && t - this.attemptT[a - 1] <= 0.25) a--;
+    let c = a;
+    while (c > 0 && this.attemptT[a] - this.attemptT[c - 1] <= 0.25) c--;
+    let b = c;
+    while (b > 0 && this.attemptT[c] - this.attemptT[b - 1] <= 0.25) b--;
+    if (b === c || a >= n - 1) {
+      this.stillSince = -1;
+      return;
+    }
+    const recent = meanFeatures(this.attempt.slice(a, n));
+    if (!this.startPose) this.startPose = recent;
+    else {
+      const drift = frameDistance(recent, this.startPose);
+      this.startDrift = Math.max(this.startDrift, drift);
+    }
+    const d = frameDistance(recent, meanFeatures(this.attempt.slice(b, c)));
+    if (d <= this.cfg.stillDist) {
+      if (this.stillSince < 0) this.stillSince = t;
+    } else {
+      this.stillSince = -1;
+      this.movedSince = true;
+    }
+  }
+
+  stepExcursion(): number {
+    const i = this.step;
+    if (this.excursion[i] === undefined) {
+      const ex = this.expert[i] ?? [];
+      let m = 0;
+      for (const e of ex) m = Math.max(m, frameDistance(e, ex[0]));
+      this.excursion[i] = m;
+    }
+    return this.excursion[i];
+  }
+
+  private dueDiagnosis(t: number, expertDur: number): boolean {
+    if (t - this.lastTipAt < 2.5) return false;
+    if (this.activeTime < Math.max(this.cfg.diagnoseMinSec, this.cfg.diagnoseMinFrac * expertDur)) return false;
+    if (!this.movedSince) {
+      this.trigger = 1;
+      // nothing tried since the step began (or since the last tip): give them time to watch the ghost
+      const idleFor = t - Math.max(this.diagnosedAt, this.stepStartT);
+      return this.activeTime >= Math.max(this.cfg.idleSec, this.cfg.idleFrac * expertDur) && idleFor >= Math.max(this.cfg.idleSec, this.cfg.idleFrac * expertDur);
+    }
+    const settled = this.stillSince >= 0 && t - this.stillSince >= this.cfg.settleSec && this.movedSince;
+    const sinceLast = t - Math.max(this.diagnosedAt, this.stepStartT);
+    const long = sinceLast >= Math.max(this.cfg.diagnoseMaxSec, this.cfg.diagnoseMaxFrac * expertDur);
+    this.trigger = settled ? 2 : 3;
+    return settled || long;
+  }
+
+  private diagnoseMistake(t: number): Diagnosis | null {
+    const i = this.step;
+    if (this.templates[i] === undefined) {
+      const pose = (k: number) => (k >= 0 && k < this.expert.length && this.expert[k].length ? this.expert[k] : null);
+      this.templates[i] = pose(i) ? buildTemplates(this.expert[i], pose(i - 1), pose(i + 1), this.cfg.mistake) : null;
+    }
+    const tpl = this.templates[i];
+    this.diagnosedAt = t;
+    this.movedSince = false;
+    if (!tpl) return null;
+    // the attempt since the step began (at most the last 12 s)
+    let k = 0;
+    while (k < this.attempt.length - 1 && t - this.attemptT[k] > 12) k++;
+    const m = diagnoseAttempt({
+      learner: this.attempt.slice(k),
+      templates: tpl,
+      expert: this.expert[i],
+      label: this.pack.steps[i].label,
+      ctx: this.tipCtx,
+      cfg: this.cfg.mistake,
+    });
+    if (!m) return null;
+    // "start the move" only once they have had time to watch the ghost and begin
+    if (m.kind === 'not-started' && this.activeTime < Math.max(this.cfg.idleSec, this.cfg.idleFrac * expertDurOf(this.pack, i))) {
+      this.diagnosedAt = -Infinity;
+      this.movedSince = false;
+      return null;
+    }
+    const tip: Diagnosis = { key: m.key, text: m.text, severity: 2, mistake: m.kind, side: m.side, finger: m.finger, costs: { ...m.costs, '@trigger': this.trigger, '@t': Math.round((t - this.stepStartT) * 10) / 10 } };
+    this.lastMistake = tip;
+    return tip;
   }
 
   private ghostAbs(stepFrame: number): number {

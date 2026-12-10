@@ -20,7 +20,7 @@ import type { SkillPack } from '../src/core/types';
 import { buildEvalSet, EXPERTS, type Split } from './dataset';
 import { OVERRIDDEN } from './overrides';
 import { runAttempt, type AttemptOutcome } from './harness';
-import { clusters, computeMetrics, failures, renderResults, spliceResults } from './report';
+import { clusters, computeMetrics, diagMetrics, EXPECTED, failures, renderResults, spliceResults } from './report';
 import { buildExpertPack } from './skills';
 
 const env = process.env;
@@ -66,6 +66,13 @@ it.skipIf(!!process.env.EVAL_TRACE || !!process.env.EVAL_ANALYZE)('grading eval'
     console.log(
       `[${split}] ${m.attempts} reps, ${m.steps} steps (${m.right} right / ${m.wrong} wrong) in ${secs}s → accuracy ${(m.accuracy * 100).toFixed(1)} % · balanced ${(m.balanced * 100).toFixed(1)} % · false pass ${(m.falsePass * 100).toFixed(1)} % (${m.fp}) · false fail ${(m.falseFail * 100).toFixed(1)} % (${m.fn}) · reps ${(m.repAccuracy * 100).toFixed(1)} % · first try ${(m.firstTry * 100).toFixed(1)} % · aborted ${m.aborted}`,
     );
+    const d = diagMetrics(res);
+    console.log(`   diagnosis: recall ${(d.recall * 100).toFixed(1)} % (${d.correct}/${d.wrong}) · precision ${(d.precision * 100).toFixed(1)} % · false alarms ${d.falseAlarms} · coach accuracy ${(d.coachAccuracy * 100).toFixed(1)} %`);
+    for (const [beh, kind] of Object.entries(EXPECTED)) {
+      const c = d.perKind[kind];
+      if (c) console.log(`     ${kind.padEnd(14)} P ${(c.precision * 100).toFixed(0).padStart(3)} %  R ${(c.recall * 100).toFixed(0).padStart(3)} %   ${JSON.stringify(d.confusion[beh] ?? {})}`);
+    }
+    console.log(`     right          ${JSON.stringify(d.confusion.right ?? {})}`);
     for (const c of clusters(failures(res)).slice(0, 12)) console.log(`   ${String(c.n).padStart(3)} × ${c.key}  [${c.ids.slice(0, 3).join(' ')}]`);
     if (env.EVAL_DUMP) writeFileSync(`${env.EVAL_DUMP}/${split}-failures.json`, `${JSON.stringify(failures(res), null, 1)}\n`);
     results.push({ name: split, res });

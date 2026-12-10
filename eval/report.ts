@@ -124,6 +124,107 @@ export function computeMetrics(res: readonly AttemptOutcome[]): Metrics {
   return m;
 }
 
+// ---------------------------------------------------------------- diagnosis (what was wrong)
+
+/** The mistake the coach should name for each simulated behaviour (core/mistakes.ts kinds). */
+export const EXPECTED: Record<string, string> = {
+  static: 'not-started',
+  half: 'incomplete',
+  'wrong-direction': 'wrong-way',
+  skip: 'ahead',
+  'repeat-prev': 'previous',
+  'mirror-roles': 'swapped-roles',
+  'open-hand': 'hand-open',
+  'flip-palm': 'palm-flipped',
+  'freeze-hand': 'hand-still',
+  'wrong-finger': 'wrong-fingers',
+  wave: 'off-track',
+};
+
+/** A named mistake (refine = a posture detail, not a mistake). */
+const named = (d: string | null): d is string => !!d && d !== 'refine';
+
+export interface PR {
+  tp: number;
+  fp: number;
+  fn: number;
+  precision: number;
+  recall: number;
+}
+
+export interface DiagMetrics {
+  /** wrong steps, and those where the first mistake named was the right one */
+  wrong: number;
+  correct: number;
+  /** micro recall over wrong steps */
+  recall: number;
+  /** micro precision: of all mistakes named first in a step, the share that were right */
+  precision: number;
+  /** right steps where the coach named a mistake */
+  falseAlarms: number;
+  falseAlarmRate: number;
+  /** every step handled right end to end: right → passed and no mistake named; wrong → failed and the right mistake named */
+  coachAccuracy: number;
+  perKind: Record<string, PR>;
+  /** behaviour → first diagnosis → count */
+  confusion: Record<string, Record<string, number>>;
+}
+
+export function diagMetrics(res: readonly AttemptOutcome[]): DiagMetrics {
+  const per: Record<string, PR> = {};
+  const get = (k: string) => (per[k] ??= { tp: 0, fp: 0, fn: 0, precision: NaN, recall: NaN });
+  const confusion: Record<string, Record<string, number>> = {};
+  let wrong = 0;
+  let ok = 0;
+  let namedN = 0;
+  let fa = 0;
+  let right = 0;
+  let coach = 0;
+  let steps = 0;
+  for (const a of res)
+    for (const s of a.steps) {
+      steps++;
+      const d = s.diag;
+      const row = (confusion[s.kind] ??= {});
+      row[d ?? '—'] = (row[d ?? '—'] ?? 0) + 1;
+      if (named(d)) namedN++;
+      if (s.right) {
+        right++;
+        if (named(d)) {
+          fa++;
+          get(d).fp++;
+        } else if (s.pass) coach++;
+        continue;
+      }
+      wrong++;
+      const exp = EXPECTED[s.kind];
+      if (d === exp) {
+        ok++;
+        get(exp).tp++;
+        if (!s.pass) coach++;
+      } else {
+        get(exp).fn++;
+        if (named(d)) get(d).fp++;
+      }
+    }
+  for (const k of Object.keys(per)) {
+    const c = per[k];
+    c.precision = c.tp + c.fp ? c.tp / (c.tp + c.fp) : NaN;
+    c.recall = c.tp + c.fn ? c.tp / (c.tp + c.fn) : NaN;
+  }
+  return {
+    wrong,
+    correct: ok,
+    recall: ok / Math.max(1, wrong),
+    precision: ok / Math.max(1, namedN),
+    falseAlarms: fa,
+    falseAlarmRate: fa / Math.max(1, right),
+    coachAccuracy: coach / Math.max(1, steps),
+    perKind: per,
+    confusion,
+  };
+}
+
 export interface Failure {
   id: string;
   skill: string;
@@ -204,6 +305,36 @@ export function renderResults(splits: { name: string; res: AttemptOutcome[] }[],
   lines.push('|---|---:|---:|---:|---:|');
   for (const { name, m } of ms) lines.push(`| ${name} | ${m.tp} | ${m.fn} | ${m.tn} | ${m.fp} |`);
   lines.push('');
+  const ds = splits.map((s) => ({ name: s.name, d: diagMetrics(s.res) }));
+  lines.push('### Diagnosis: did the coach name the right mistake?');
+  lines.push('');
+  lines.push('The first mistake the coach names during a step (spoken, with an arrow on the ghost), against the behaviour the learner was given. A right step should get no mistake named (a posture tip, *refine*, is not a mistake). **Coach accuracy** counts a step as handled when it was graded right *and* (wrong steps) the right mistake was named first or (right steps) no mistake was named.');
+  lines.push('');
+  lines.push('| split | wrong steps | **mistake named right (recall)** | precision | false alarms on right steps | **coach accuracy** |');
+  lines.push('|---|---:|---:|---:|---:|---:|');
+  for (const { name, d } of ds) lines.push(`| ${name} | ${d.wrong} | **${pct(d.recall)}** (${d.correct}) | ${pct(d.precision)} | ${pct(d.falseAlarmRate)} (${d.falseAlarms}) | **${pct(ds.find((x) => x.name === name)!.d.coachAccuracy)}** |`);
+  lines.push('');
+  lines.push(`| mistake (behaviour) | ${ds.map(({ name }) => `${name} precision | ${name} recall`).join(' | ')} |`);
+  lines.push(`|---|${ds.map(() => '---:|---:').join('|')}|`);
+  for (const [beh, kind] of Object.entries(EXPECTED)) {
+    if (!ds.some(({ d }) => d.perKind[kind])) continue;
+    const cells = ds.map(({ d }) => {
+      const c = d.perKind[kind];
+      if (!c) return '— | —';
+      return `${pct(c.precision)} (${c.tp}/${c.tp + c.fp}) | ${pct(c.recall)} (${c.tp}/${c.tp + c.fn})`;
+    });
+    lines.push(`| ${kind} (${beh}) | ${cells.join(' | ')} |`);
+  }
+  lines.push('');
+  for (const { name, d } of ds) {
+    const cols = [...new Set(Object.values(d.confusion).flatMap((r) => Object.keys(r)))].sort();
+    lines.push(`Confusion, **${name}** (rows: behaviour; columns: first mistake named; — = none):`);
+    lines.push('');
+    lines.push(`| behaviour | ${cols.join(' | ')} |`);
+    lines.push(`|---|${cols.map(() => '---:').join('|')}|`);
+    for (const k of Object.keys(d.confusion).sort()) lines.push(`| ${k} | ${cols.map((c) => d.confusion[k][c] ?? '').join(' | ')} |`);
+    lines.push('');
+  }
   lines.push('### By behaviour (step accuracy, n)');
   lines.push('');
   lines.push(countsTable('behaviour', ms.map(({ name, m }) => [name, m.byKind])));
