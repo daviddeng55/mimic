@@ -192,8 +192,13 @@ export class HandedCoach {
         return us[w2];
       }
     }
-    // undecided: show the leader's view; only its tips are spoken
+    // undecided: show the leader's view and speak the tip of whichever hypothesis leads now. (Tips
+    // used to be dropped whenever the lead changed on that frame; both engines had used up their
+    // diagnosis on it, so the mistake was never named.)
     const u = us[lead];
-    return { ...u, events: u.events.filter((ev) => ev.type !== 'tip' || lead === this.leader()) };
+    const now = this.leader();
+    const isTip = (ev: CoachEvent) => ev.type === 'tip';
+    const tips = us[now].events.some(isTip) ? us[now].events.filter(isTip) : u.events.filter(isTip);
+    return { ...u, events: [...u.events.filter((ev) => !isTip(ev)), ...tips] };
   }
 }
