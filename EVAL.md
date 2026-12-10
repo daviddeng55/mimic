@@ -464,6 +464,15 @@ for each stress alone, and tips come later because every wait stretches. The hel
 suffers most (grading 98.5 → 89.5 %). That is the next thing to fix: the camera-angle estimator
 and the jitter-aware stillness were each tuned with the other stresses off.
 
+Most of the extra loss is learners who never start: *static* named *previous* 19 → 39 and
+*incomplete* 10 → 30 (dev + test). Only 30 of 168 were caught by the idle trigger (101 of 165
+with a clean, level camera), so the coach believes they moved. Tried, not adopted: judging
+stillness on the frames before the camera correction, in case each update of the learned turn
+read as movement. Recall was 71.6 / 72.4 % (was 72.6 / 72.0 %), so that is not the cause. At
+1.5× jitter the meter reads ~0.19 palm widths, so 0.55 × jitter stays below the fixed 0.12
+threshold. The jitter-aware stillness does not engage, yet noise already inflates the window
+distance.
+
 ### Noisy camera
 
 The eval's cameras have the landmark jitter of a decent webcam in good light (wrist σ 1.2–3.5 %
