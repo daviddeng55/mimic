@@ -98,7 +98,7 @@ thing said.
   looks like clipped text, and then `AUTO→RIGHT`, which reads like a code. It now says
   `CHECKING HANDEDNESS`, then `RIGHT-HANDED` / `LEFT-HANDED` (`(SET)` when chosen by hand).
   A wrapped right-hand HUD line stays right-aligned. All 12 scenes OK.
-- 10:25 — all of tonight's stresses at once (1.5× jitter, camera roll 10° + tilt 15°, learners
+- 10:19 — all of tonight's stresses at once (1.5× jitter, camera roll 10° + tilt 15°, learners
   1.3× slower): grading 98.2 / 98.0 % (dev / test), diagnosis recall 72.6 / 72.0 %, held-out
   grading 89.5 %. Each stress alone costs ~4 points of recall, together ~12. Logged in EVAL.md
   ("All at once") as the next thing to fix.
