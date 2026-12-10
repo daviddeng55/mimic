@@ -353,6 +353,7 @@ changed and gives the same grader on both, on identical reps).
 | D7 | camera-angle estimator on (see *Camera angle* below): with a level camera it costs a little diagnosis, because a learner's own consistent wrist turn is partly read as camera | 78.2 % / 80.0 % (14) | 77.5 % / 82.3 % (8) |
 | D8 | the estimator also learns yaw (a camera off to one side) | 77.5 % / 78.7 % (16) | 77.1 % / 82.2 % (8) |
 | D9 | a reversed step is named even when another template is nearly as cheap, if it costs ≤ 0.6 and beats the step done right by ≥ 0.25 (wrong-direction learners were called off-track 10× on dev, 11× on test) | 78.7 % / 79.9 % (16) | 78.1 % / 83.3 % (8) |
+| — | tried, not adopted: leave the first 0.3–1 s of a step out of the diagnosis (the tail of the previous step): dev unchanged (78.0–78.7 % recall), test +1.6 at 1 s; not adopted, since only the test split moved | 78.7 % / 80.1 % (14) at 1 s | 79.7 % / 84.8 % (9) at 1 s |
 | — | tried, not adopted: also diagnose after 0.6–0.9 s of stillness while the live match is low. +0.5–0.8 recall, +4–8 false alarms | 79.0 % / 79.2 % (15) | — |
 
 ### Held-out skill
@@ -360,7 +361,7 @@ changed and gives the same grader on both, on identical reps).
 "Any skill learned from one expert video" is only a claim until a skill nothing was tuned on
 is tried. `EVAL_SPLIT=holdout npm run eval` runs **fold** (two hands fold a cloth: pinch the
 near corners, lift them together, fold over, let go and press flat, smooth outwards). It was
-added at 06:10 after all the tuning above, with its own experts and seeds, and is not used for
+added at 06:05 after all the tuning above, with its own experts and seeds, and is not used for
 any tuning decision since.
 
 | split | steps (right / wrong) | step accuracy | diagnosis recall / precision | false alarms | coach accuracy |
