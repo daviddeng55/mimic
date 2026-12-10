@@ -324,11 +324,17 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const completedOnly = h('input', { type: 'checkbox' });
     const summary = h('div', { class: 'mono dim in-export-sum' }, '');
     const btn = h('button', { class: 'btn primary' }, 'Download dataset (.zip)');
+    const everyBtn = h('button', { class: 'btn' }, 'Download every rep');
     const tree = h('pre', { class: 'in-tree mono' }, '');
-    const pick = () =>
-      visible().filter((r) => (allSkills.checked || r.skillId === skillId) && (learnerId === ALL || learnerKey(r) === learnerId) && (!completedOnly.checked || r.completed) && r.frames.length >= 2);
+    // a rep needs at least one landmark frame to be an episode
+    const every = () => visible().filter((r) => r.frames.length >= 1);
+    const pick = () => every().filter((r) => (allSkills.checked || r.skillId === skillId) && (learnerId === ALL || learnerKey(r) === learnerId) && (!completedOnly.checked || r.completed));
     const update = () => {
       const reps = pick();
+      const n0 = every().length;
+      everyBtn.textContent = `Download every rep (${n0})`;
+      everyBtn.disabled = !n0;
+      everyBtn.title = 'All skills and learners, finished or not, ignoring the filters above';
       const frames = reps.reduce((a, r) => a + Math.floor((r.frames[r.frames.length - 1].t - r.frames[0].t) * 15) + 1, 0);
       const tasks = new Set(reps.map((r) => r.skillId)).size;
       const synth = reps.filter((r) => r.sample || r.source === 'demo').length;
@@ -341,40 +347,54 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         '├─ meta/',
         '│  ├─ info.json              features · fps · paths',
         '│  ├─ tasks.jsonl            one task per skill',
-        '│  ├─ episodes.jsonl         per rep: length, learner, scores',
+        '│  ├─ episodes.jsonl         per rep: success, learner, scores',
         '│  ├─ episodes_stats.jsonl',
         '│  ├─ stats.json',
-        '│  └─ steps.json',
+        '│  └─ steps.json             step labels per task',
         '└─ data/chunk-000/',
         ...Array.from({ length: n }, (_, i) => `   ${i === n - 1 && reps.length <= n ? '└' : '├'}─ episode_${String(i).padStart(6, '0')}.parquet`),
         ...(reps.length > n ? [`   └─ … ${reps.length - n} more`] : []),
       ].join('\n');
     };
     for (const c of [allSkills, pseudo, completedOnly]) c.addEventListener('change', update);
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      btn.textContent = 'Building…';
+    const exportZip = async (button: HTMLButtonElement, reps: Rep[], name: string, fileTag: string) => {
+      const label = button.textContent;
+      btn.disabled = everyBtn.disabled = true;
+      button.textContent = 'Building…';
       await new Promise((r) => setTimeout(r, 20));
       try {
-        const [{ buildDataset, zipDataset }] = await Promise.all([import('../core/dataset')]);
-        const reps = pick();
-        const name = allSkills.checked ? 'Mimic hand demonstrations' : `Mimic hand demonstrations: ${packs.find((p) => p.id === skillId)?.name ?? reps[0]?.skillName ?? skillId}`;
+        const [{ buildDataset, zipDataset }, { validateDataset }] = await Promise.all([import('../core/dataset'), import('../core/datasetValidate')]);
         const d = buildDataset(reps, { name, packs: new Map(packs.map((p) => [p.id, p])), pseudonymize: pseudo.checked, appVersion: '0.2.0' });
+        button.textContent = 'Checking…';
+        // the same checks as `npm run validate:dataset`: never hand out a dataset that fails them
+        const report = await validateDataset(new Map(d.files.map((f) => [f.path, f.data])));
+        if (!report.ok) {
+          const e = report.errors[0];
+          toast(`Export stopped: the dataset failed validation (${report.errors.length} error${report.errors.length === 1 ? '' : 's'}; first: ${e.path} ${e.message}).`, 'err');
+          return;
+        }
         const zip = zipDataset(d.files, 'mimic-dataset');
         const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
-        const a = h('a', { href: url, download: `mimic-lerobot-${allSkills.checked ? 'all' : skillId}.zip` });
+        const a = h('a', { href: url, download: `mimic-lerobot-${fileTag}.zip` });
         document.body.append(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
-        toast(`Dataset: ${d.episodes} episodes, ${d.frames} frames, ${(zip.byteLength / 1024).toFixed(0)} KB.`);
+        toast(
+          `Dataset: ${d.episodes} episodes (${d.successes} success, ${d.episodes - d.successes} fail), ${d.frames} frames, ${(zip.byteLength / 1024).toFixed(0)} KB. Validated.${d.skipped ? ` ${d.skipped} rep${d.skipped === 1 ? '' : 's'} without frames left out.` : ''}`,
+        );
       } catch (e) {
         toast(`Export failed: ${(e as Error).message}`, 'err');
       } finally {
-        btn.textContent = 'Download dataset (.zip)';
-        btn.disabled = false;
+        button.textContent = label;
+        update();
       }
+    };
+    btn.addEventListener('click', () => {
+      const name = allSkills.checked ? 'Mimic hand demonstrations' : `Mimic hand demonstrations: ${packs.find((p) => p.id === skillId)?.name ?? skillId}`;
+      void exportZip(btn, pick(), name, allSkills.checked ? 'all' : skillId);
     });
+    everyBtn.addEventListener('click', () => void exportZip(everyBtn, every(), 'Mimic hand demonstrations: every rep', 'every-rep'));
     update();
     return h(
       'section',
@@ -386,12 +406,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         h(
           'div',
           { class: 'stack' },
-          h('p', { class: 'dim', style: 'margin:0;max-width:60ch' }, 'The reps above as a LeRobot v2.1 dataset: one Parquet file per rep with both hands’ landmarks (128-d state), step labels and scores at 15 fps, plus info/episodes/tasks/stats and a Hugging Face dataset card. Built in this browser; nothing is uploaded.'),
+          h('p', { class: 'dim', style: 'margin:0;max-width:60ch' }, 'The reps above as a LeRobot v2.1 dataset: one Parquet file per rep with both hands’ 21 landmarks (128-d state), step labels, step scores and success / fail at 15 fps, plus info/episodes/tasks/stats and a Hugging Face dataset card. Every export is validated before it downloads (docs/dataset-schema.md). Built in this browser; nothing is uploaded.'),
           h('label', { class: 'check' }, allSkills, h('span', {}, 'All skills (not just the one selected)')),
           h('label', { class: 'check' }, completedOnly, h('span', {}, 'Only reps that reached the end')),
           h('label', { class: 'check' }, pseudo, h('span', {}, 'Pseudonymise learners (learner_01, …)')),
           summary,
-          h('div', { class: 'row' }, btn),
+          h('div', { class: 'row' }, btn, everyBtn),
         ),
         tree,
       ),
