@@ -76,7 +76,7 @@ describe('edge: no hands', () => {
     expect(tips.length).toBeLessThanOrEqual(Math.ceil(30 / e.cfg.tipCooldownSec) + 1);
   });
 
-  it.skip('auto handedness does not commit while nobody is in view' /* B5 */, () => {
+  it('auto handedness does not commit while nobody is in view', () => {
     // a left-hander shows their hands for a moment, steps away for 12 s, then does the skill
     const lefty = learnerFixture('good', 42, { mirror: true }).frames;
     const first = lefty.find((f) => f.hands.length)!;

@@ -19,7 +19,7 @@ export interface HandedOptions {
   cfg?: Partial<CoachConfig>;
   /** applied to the pack before mirroring (e.g. bone retargeting) */
   prepare?: (p: SkillPack) => SkillPack;
-  /** in auto mode, decide after this much rep time even if step 1 has not finished */
+  /** in auto mode, decide after this much rep time with hands in view, even if step 1 has not finished */
   decideAfterSec?: number;
 }
 
@@ -30,6 +30,9 @@ export class HandedCoach {
   /** index of the committed engine (0 = as recorded, 1 = mirrored); null while undecided */
   private chosen: number | null;
   private decideAfter: number;
+  /** rep time with hands in view while undecided (s) */
+  private viewTime = 0;
+  private prevT = NaN;
   private tip: TipContext = {};
 
   constructor(base: SkillPack, opts: HandedOptions) {
@@ -102,6 +105,8 @@ export class HandedCoach {
   reset(): void {
     for (const e of this.engines) e.reset();
     if (this.mode === 'auto') this.chosen = null;
+    this.viewTime = 0;
+    this.prevT = NaN;
   }
 
   skip(): CoachEvent[] {
@@ -129,7 +134,11 @@ export class HandedCoach {
     const us = this.engines.map((e) => e.push(frame, aspect, angle));
     const finished = us.findIndex((u) => u.events.some((ev) => (ev.type === 'step-complete' || ev.type === 'step-timeout') && ev.result.index === 0));
     const e0 = this.engines[0];
-    const timeUp = e0.state === 'active' && frame.t - e0.repStartT >= this.decideAfter;
+    // only time with someone in view is evidence; stepping away must not force a guess
+    const dt = frame.t - this.prevT;
+    this.prevT = frame.t;
+    if (e0.state === 'active' && frame.hands.length && dt > 0) this.viewTime += Math.min(dt, 0.5);
+    const timeUp = e0.state === 'active' && this.viewTime >= this.decideAfter;
     if (finished >= 0 || timeUp) {
       // compare how well each hypothesis explains step 1 so far
       const score = (i: number) => {
