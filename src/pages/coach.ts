@@ -11,6 +11,8 @@ import { handPrior, measureBend, toGray } from '../vision/rodDetector';
 import type { CoachEvent, CoachUpdate } from '../core/coachEngine';
 import { calibrationFrames, learnerFixture, perturbFrames } from '../core/fixture';
 import { anchorOf, placeGhost, sharedSides, smoothAnchor, type Anchor } from '../core/ghost';
+import { tipArrow } from '../core/arrow';
+import type { Diagnosis } from '../core/tips';
 import { SideConvention } from '../core/handAssign';
 import { HandedCoach, type Handedness } from '../core/handedCoach';
 import { retargetPack } from '../core/retarget';
@@ -24,7 +26,7 @@ import { CalibrationPanel } from '../ui/calibrationPanel';
 import { ExpertClip } from '../ui/expertClip';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
 import { setHidden, setStyle, setText, SizeCache } from '../ui/patch';
-import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
+import { cachedLayer, COLORS, drawCorrection, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
 import { lanInfo, newRoomId, PhoneReceiver, phoneUrl, recallRoom, rememberRoom } from '../net/phoneLink';
@@ -87,6 +89,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let clock0 = performance.now();
   let lastUpdate: CoachUpdate | null = null;
   let lastHands: HandObs[] = [];
+  /** the tip on screen: its arrow stays on the stage for a few seconds; a named mistake also replays the step on the ghost */
+  let activeTip: { tip: Diagnosis; step: number; at: number } | null = null;
+  const TIP_SHOW_MS = 4500;
+  const REPLAY_KINDS = new Set(['not-started', 'incomplete', 'wrong-way', 'ahead', 'previous', 'off-track', 'swapped-roles']);
   let lastTrack: TrackResult | null = null;
   let anchor: Anchor | null = null;
   let anchorKey = '';
@@ -422,6 +428,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     result.hidden = true;
     tipText.textContent = 'Tips appear here when you drift from the expert.';
     tipBar.classList.remove('hot');
+    activeTip = null;
     renderScores();
     renderSide(true);
   }
@@ -1176,6 +1183,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           break;
         case 'tip':
           setTip(ev.tip.text, true);
+          activeTip = { tip: ev.tip, step: ev.step, at: performance.now() };
           break;
         case 'rep-complete':
           renderScores();
@@ -1355,6 +1363,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
     // ghost
     const pack = P();
+    let arrowToDraw: import('../core/arrow').Arrow | null = null;
     const u = lastUpdate;
     if (engine.isAngleStep && engine.state !== 'done') {
       const a = u?.angle;
@@ -1369,7 +1378,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         ctx.restore();
       }
     } else if (prefs.ghost && engine.state !== 'done') {
-      const gi = u ? u.ghostFrame : pack.steps[0].start;
+      let gi = u ? u.ghostFrame : pack.steps[0].start;
+      const tipAge = activeTip ? performance.now() - activeTip.at : Infinity;
+      const tipLive = !!activeTip && activeTip.step === engine.step && tipAge < TIP_SHOW_MS;
+      const st = pack.steps[Math.min(engine.step, pack.steps.length - 1)];
+      // after a named mistake, the ghost plays the step once from the start: "like this"
+      const replay = tipLive && REPLAY_KINDS.has(activeTip!.tip.mistake ?? '') && st.end > st.start;
+      if (replay) gi = Math.min(st.end - 1, st.start + Math.floor((tipAge / 1000) * pack.fps * 0.8));
       const ef = pack.frames[gi];
       if (ef && ef.hands.length) {
         const shared = sharedSides(ef.hands, lastHands);
@@ -1379,7 +1394,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         anchorKey = key;
         const ghost = placeGhost({ expert: ef.hands, expertAspect: packAspect(pack), expertView: pack.source.view, learner: lastHands, learnerAspect: aspect, learnerAnchor: shared.length ? anchor : null });
         for (const gh of ghost) drawHand(ctx, gh.lm, v, { color: COLORS.expert, alpha: 0.6, width: 2.4, dash: [5, 4], fill: true, joints: true });
-        if (ghost.length === 2) dimension(ctx, v, ghost, COLORS.expert, -1);
+        if (ghost.length === 2 && !tipLive) dimension(ctx, v, ghost, COLORS.expert, -1);
+        if (replay) {
+          ctx.save();
+          ctx.font = `600 ${12 * v.dpr}px "IBM Plex Mono", monospace`;
+          ctx.fillStyle = COLORS.expert;
+          ctx.textAlign = 'center';
+          ctx.fillText(`GHOST SHOWS STEP ${engine.step + 1} · WATCH, THEN COPY`, v.w / 2, 30 * v.dpr);
+          ctx.restore();
+        }
+        if (tipLive) {
+          const arrow = tipArrow(activeTip!.tip, lastHands, ghost, (sd) => conv.word(sd));
+          if (arrow) arrowToDraw = arrow;
+        }
       }
     }
     // learner
@@ -1388,7 +1415,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       drawHandBox(ctx, hd, v, COLORS.ink2, `YOUR ${conv.word(hd.side).toUpperCase()}`);
       if (prefs.labels && !engine.isAngleStep) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
     }
-    if (lastHands.length === 2 && !engine.isAngleStep) dimension(ctx, v, lastHands, COLORS.attn, 1);
+    if (lastHands.length === 2 && !engine.isAngleStep && !arrowToDraw) dimension(ctx, v, lastHands, COLORS.attn, 1);
+    if (arrowToDraw) drawCorrection(ctx, v, arrowToDraw, ((performance.now() - (activeTip?.at ?? 0)) / 900) % 1);
     // hands that dropped out: a fading outline where they were last seen (not scored while lost)
     if (lastTrack) {
       for (const side of ['Left', 'Right'] as const) {

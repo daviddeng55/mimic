@@ -5,13 +5,15 @@
 import { describe, expect, it } from 'vitest';
 import { buildEvalSet, EXPERTS } from '../eval/dataset';
 import { runAttempt } from '../eval/harness';
-import { computeMetrics } from '../eval/report';
+import { computeMetrics, diagMetrics } from '../eval/report';
 import { buildExpertPack } from '../eval/skills';
 import { expertFixture } from '../src/core/fixture';
 import { compactFrames } from '../src/core/skillpack';
 
 /** Raised as the grader improves; see the log in EVAL.md. */
 const MIN_ACCURACY = 0.95;
+const MIN_DIAG_RECALL = 0.65;
+const MIN_DIAG_PRECISION = 0.65;
 
 describe('live grading (eval slice)', () => {
   it(`grades right and wrong steps with ≥ ${MIN_ACCURACY * 100} % accuracy`, () => {
@@ -28,5 +30,10 @@ describe('live grading (eval slice)', () => {
     const m = computeMetrics(res);
     expect(m.wrong).toBeGreaterThan(50);
     expect(m.accuracy).toBeGreaterThanOrEqual(MIN_ACCURACY);
+    // the coach names the right mistake for most wrong steps, and almost never for right ones
+    const d = diagMetrics(res);
+    expect(d.recall).toBeGreaterThanOrEqual(MIN_DIAG_RECALL);
+    expect(d.precision).toBeGreaterThanOrEqual(MIN_DIAG_PRECISION);
+    expect(d.falseAlarmRate).toBeLessThanOrEqual(0.03);
   }, 60_000);
 });

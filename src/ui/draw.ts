@@ -332,3 +332,63 @@ export function cachedLayer(key: string, w: number, h: number, paint: (ctx: Canv
   }
   return c;
 }
+
+/**
+ * A correction arrow (core/arrow.ts): a heavy amber arrow from the learner's hand part to the
+ * ghost's, or a turn arrow around a hand, with its label at the head. Pulses with `phase` (0..1).
+ */
+export function drawCorrection(ctx: CanvasRenderingContext2D, v: View, a: import('../core/arrow').Arrow, phase = 0): void {
+  const color = COLORS.attn;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const lw = (3 + 1.5 * Math.sin(phase * Math.PI * 2) ** 2) * v.dpr;
+  ctx.lineWidth = lw;
+  const head = (x: number, y: number, ang: number) => {
+    const s = 11 * v.dpr;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - s * Math.cos(ang - 0.45), y - s * Math.sin(ang - 0.45));
+    ctx.lineTo(x - s * Math.cos(ang + 0.45), y - s * Math.sin(ang + 0.45));
+    ctx.closePath();
+    ctx.fill();
+  };
+  let lx: number;
+  let ly: number;
+  if (a.kind === 'turn') {
+    const [cx, cy] = px(v, a.from[0], a.from[1]);
+    const r = (a.radius ?? 0.08) * v.h;
+    const a0 = -Math.PI * 0.85;
+    const a1 = Math.PI * 0.35;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, r * 0.45, 0, a0, a1);
+    ctx.stroke();
+    const ex = cx + r * Math.cos(a1);
+    const ey = cy + r * 0.45 * Math.sin(a1);
+    head(ex, ey, a1 + Math.PI / 2 - 0.2);
+    lx = cx + r + 6 * v.dpr;
+    ly = cy - r * 0.45;
+  } else {
+    const [x0, y0] = px(v, a.from[0], a.from[1]);
+    const [x1, y1] = px(v, a.to[0], a.to[1]);
+    const ang = Math.atan2(y1 - y0, x1 - x0);
+    // a small ring where the correction starts, then the shaft and head
+    ctx.lineWidth = 1.5 * v.dpr;
+    ctx.beginPath();
+    ctx.arc(x0, y0, 7 * v.dpr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 9 * v.dpr * Math.cos(ang), y0 + 9 * v.dpr * Math.sin(ang));
+    ctx.lineTo(x1 - 6 * v.dpr * Math.cos(ang), y1 - 6 * v.dpr * Math.sin(ang));
+    ctx.stroke();
+    head(x1, y1, ang);
+    lx = x1 + 8 * v.dpr;
+    ly = y1 - 6 * v.dpr;
+  }
+  ctx.restore();
+  tag(ctx, v, lx, ly, a.label, color, 11);
+}
