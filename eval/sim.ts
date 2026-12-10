@@ -13,7 +13,7 @@
 import { gaussian, renderHand, type HandPose, type Keyframe, type TwoHandPose } from '../src/core/fixture';
 import type { RawHand } from '../src/core/handAssign';
 import type { Side } from '../src/core/types';
-import { stepSpan, type HandKey, type SkillScript, type WrongKind } from './skills';
+import { stepSpan, type HandKey, type SkillScript, type StepSpan, type WrongKind } from './skills';
 
 export type Rand = () => number;
 
@@ -131,9 +131,13 @@ export function behaviourKeys(skill: SkillScript, k: number, kind: 'right' | Wro
         });
       return { from: sp.start, keys: sp.motion.map((kf) => ({ ...kf, pose: rev(kf.pose) })) };
     }
-    case 'skip':
+    case 'skip': {
+      // straight to where the next step ends, leaving this one out (playing the next step's
+      // keyframes instead would pass through this step's end, since the next step starts there)
       if (k + 1 >= n) return null;
-      return { from: sp.start, keys: stepSpan(skill, k + 1).motion };
+      const next = stepSpan(skill, k + 1);
+      return { from: sp.start, keys: [{ dur: totalDur(next.motion), pose: next.end }] };
+    }
     case 'repeat-prev': {
       if (k < 1) return null;
       const prev = stepSpan(skill, k - 1);
@@ -187,14 +191,39 @@ export function twoGap(a: TwoHandPose, b: TwoHandPose): number {
   return Math.max(poseGap(a.L, b.L), poseGap(a.R, b.R));
 }
 
-/** A mistake only counts as a ground-truth "wrong" step if where it ends up is clearly not where the step ends. */
+/**
+ * A mistake only counts as a ground-truth "wrong" step if it never comes clearly close to where
+ * the step ends: neither where it ends up nor anywhere on the way (see closestApproach).
+ */
 export const WRONG_MIN_GAP = 1.5;
+
+/**
+ * The smallest gap between a step's end pose and the poses an attempt passes through: its final
+ * pose, and every pose on its path (from the step's start, to the attempt's own start, then
+ * through its keyframes, in straight lines as the learner moves) that is nearer the step's end
+ * than the step's start. A live coach cannot know that a learner passing through the end pose
+ * will move on, and one who does has, roughly, done the step; poses nearer the start are where
+ * the step begins, not ends.
+ */
+export function closestApproach(sp: StepSpan, a: AttemptKeys): number {
+  let best = twoGap(a.keys[a.keys.length - 1].pose, sp.end);
+  let prev = sp.start;
+  for (const p of [a.from, ...a.keys.map((kf) => kf.pose)]) {
+    for (let i = 1; i <= 20; i++) {
+      const q = lerpTwo(prev, p, i / 20);
+      const g = twoGap(q, sp.end);
+      if (g < best && g <= twoGap(q, sp.start)) best = g;
+    }
+    prev = p;
+  }
+  return best;
+}
 
 export function wrongApplies(skill: SkillScript, k: number, kind: WrongKind): boolean {
   if (!skill.wrongKinds.includes(kind)) return false;
   const a = behaviourKeys(skill, k, kind);
   if (!a) return false;
-  return twoGap(a.keys[a.keys.length - 1].pose, stepSpan(skill, k).end) >= WRONG_MIN_GAP;
+  return closestApproach(stepSpan(skill, k), a) >= WRONG_MIN_GAP;
 }
 
 // ---------------------------------------------------------------- motion player

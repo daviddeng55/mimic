@@ -96,9 +96,12 @@ export function samplePlan(r: Rand, skill: SkillScript): { profile: Profile; pla
   const profile: Profile = u < 0.35 ? 'clean' : u < 0.75 ? 'mixed' : 'all-wrong';
   const plan: StepPlan[] = Array.from({ length: n }, () => ({ kind: 'right' }));
   const wrongAt = (k: number, prefer?: WrongKind) => {
+    // exactly one draw whatever applies, so a change to which mistakes apply to one step does
+    // not reshuffle every rep after it
+    const x = r();
     const opts = applicableWrong(skill, k);
     if (!opts.length) return;
-    plan[k] = { kind: prefer && opts.includes(prefer) ? prefer : pick(r, opts) };
+    plan[k] = { kind: prefer && opts.includes(prefer) ? prefer : opts[Math.floor(x * opts.length)] };
   };
   if (profile === 'mixed') {
     const m = 1 + Math.floor(r() * 3);
