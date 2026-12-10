@@ -39,7 +39,8 @@ camera. [DEMO.md](DEMO.md) is a 60-second presenter script.
 Other scripts:
 
 ```bash
-npm test               # 159 unit tests in 18 files (vitest); no camera, no browser
+npm test               # 227 unit tests in 20 files (vitest); no camera, no browser
+npm run validate:dataset -- mimic-lerobot-every-rep.zip   # check an exported dataset (Node 22.18+)
 npm run build          # type-check + production build into dist/
 npm run preview        # serve the build
 npm run phone          # dev server on your LAN over HTTPS (self-signed), for the phone camera
@@ -73,7 +74,7 @@ no STUN or TURN and no third party. Video goes phone → laptop only.
 | **Pack editor** | Rename the pack and its steps. Drag step edges on a motion-energy timeline (or press `[` / `]` at the playhead). Split, merge, delete and reorder steps, and add angle steps. Per-step **match tolerance** and **pass mark** (pose steps) or **target / ± degrees / hold** (angle steps), plus the spoken tip. Built-ins are read-only: duplicate them to edit. Export or import JSON. Pack format v2 still reads v1. |
 | **Phone camera** | HTTPS on the LAN, a PWA (manifest, service worker, icons), QR pairing with an address picker, WebRTC at up to 1280×720 with resolution kept over frame rate, live status back to the phone, and loss detection with reconnect. |
 | **Instructor view** | Learners and reps; per-learner best, last-3, trend and sparkline; fail rate by step; the **most-failed step** as a written finding; a learner × step score matrix; replay of any rep with the expert ghost and a step-duration chain; CSV export (one row per rep × step, UTF-8, formula-safe). |
-| **Robot data** | Reps as a **LeRobot v2.1** dataset built and zipped in the browser. One Parquet file per rep holds `observation.state` (float32[128]: both hands' 21×xyz plus presence), `action` (the next state), step index, step score and bend angle, at exactly 15 fps. It includes `meta/info.json`, `tasks.jsonl`, `episodes.jsonl`, `episodes_stats.jsonl`, `stats.json`, `steps.json` and a Hugging Face **dataset card**. Learners are pseudonymised by default. |
+| **Robot data** | Reps as a **LeRobot v2.1** dataset built and zipped in the browser. **Download every rep** exports the whole rep log, including fails. One Parquet file per rep holds `observation.state` (float32[128]: both hands' 21×xyz plus presence), `action` (the next state), step index and **label**, step score, per-step and per-episode **success / fail** (`step.success`, `next.success`) and bend angle, at exactly 15 fps. It includes `meta/info.json`, `tasks.jsonl`, `episodes.jsonl` (with `success` and `failed_steps`), `episodes_stats.jsonl`, `stats.json`, `steps.json` and a Hugging Face **dataset card**. Learners are pseudonymised by default. The schema is [docs/dataset-schema.md](docs/dataset-schema.md). A validator checks every export before it downloads, and `npm run validate:dataset` runs the same checks from the command line. |
 | **Onboarding + demo** | A first-run intro (what it is; name, hands and consent; then calibrate, demo or explore). The demo mode uses a **bundled sample class**: five simulated learners whose 27 reps are produced on-device by running synthetic motion through the real coach. A learner picker on the coach and rep log. [DEMO.md](DEMO.md). |
 
 Screenshots of each milestone are in [`docs/screenshots/`](docs/screenshots) (`v2-*.png`).
@@ -118,6 +119,16 @@ was tested as two pages streaming over real WebRTC with Chrome's fake camera.
   (pyarrow 21). Checked against `info.json` and `episodes.jsonl`: shapes, `action == next
   state`, `timestamp == frame_index / fps`, global `index`, `next.done` and per-episode stats.
   27 sample episodes → 6,527 frames, 3.1 MB zipped.
+- **Dataset labels and validator (D2, V1).**
+  - Step labels and success / fail are checked frame by frame against the episode records.
+    Success means the rep reached the end and every step passed (completed, score ≥ 60, the
+    instructor view's rule). The sample class exports 22 successes and 5 fails.
+  - The validator passes clean exports with zero issues and catches each of 41 deliberate
+    corruptions with the expected code.
+  - A test keeps `docs/dataset-schema.md` in step with the features, the episode fields and the
+    validator's codes.
+  - In headless Chrome, **Download every rep** gave 27 episodes that pass the CLI validator.
+  - pyarrow 21 reads the new string and bool columns with the declared types.
 - **v1 still holds.** Synthetic good performances score 93–96 % and wrong motions ≤ 45 %. The
   matcher costs about 4 µs per frame; MediaPipe detection ~10–12 ms per frame on the headless
   GPU delegate.
