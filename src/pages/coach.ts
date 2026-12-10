@@ -1457,7 +1457,16 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     // the camera turn the coach has learned and grades through (shown once it is noticeable)
     const vw = engine.engine.view;
     const deg = (r: number) => Math.round((r * 180) / Math.PI);
-    const turn = Math.abs(deg(vw.roll)) >= 3 || Math.abs(deg(vw.tilt)) >= 3 ? ` · CAMERA ${deg(vw.roll) ? `ROLL ${-deg(vw.roll)}°` : ''}${deg(vw.roll) && deg(vw.tilt) ? ' ' : ''}${deg(vw.tilt) ? `TILT ${-deg(vw.tilt)}°` : ''}` : '';
+    const turns = (
+      [
+        ['ROLL', vw.roll],
+        ['TILT', vw.tilt],
+        ['YAW', vw.yaw],
+      ] as const
+    )
+      .filter(([, r]) => Math.abs(deg(r)) >= 3)
+      .map(([k, r]) => `${k} ${-deg(r)}°`);
+    const turn = turns.length ? ` · CAMERA ${turns.join(' ')}` : '';
     setText(hudR, `${ungraded ? 'NOT GRADED · TRACKING UNSURE · ' : ''}HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}${turn}`);
     hudR.classList.toggle('warn', ungraded);
     sendPhoneStatus();

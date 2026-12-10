@@ -22,6 +22,7 @@ thing said.
 | 04:53 | b3623a0 | loop 1: "previous" needs late movement (static → previous was the worst cell) | 99.4 / 98.7 | 79.5 / 81.3 | 77.3 / 82.6 | 91.9 / 89.8 |
 | 04:57 | 492eb05 | loop 2: no "not started" for a learner who kept moving (wrong-direction → not-started) | 99.4 / 98.7 | 80.2 / 82.0 | 78.3 / 83.7 | 92.2 / 90.2 |
 | 05:33 | 4c642d9 | loop 3: camera-angle estimator. **Turned camera (roll 15°): 59.3 → 97.3 % dev, 63.1 → 97.3 % test**; tilt 25°: 54 → 96 % | 99.4 / 98.7 | 78.2 / 80.0 | 77.5 / 82.3 | 91.3 / 89.7 |
+| 05:53 | next | loop 4: the estimator learns yaw too (camera off to one side: 62.8 → 97.8 % dev, 65.8 → 97.5 % test) | 99.5 / 98.8 | 77.5 / 78.7 | 77.1 / 82.2 | 91.0 / 89.6 |
 
 ## Log
 

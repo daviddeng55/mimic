@@ -38,23 +38,30 @@ export const DEFAULT_VIEW: ViewConfig = { maxAngle: 0.7, pairs: 40, sampleSec: 0
 
 const DEG = Math.PI / 180;
 
-/** Turns the positional parts of a feature vector: roll in the image plane, then tilt about the horizontal axis. */
-export function rotateFeatures(src: Float32Array, roll: number, tilt: number, out: Float32Array = src): Float32Array {
+/**
+ * Turns the positional parts of a feature vector: roll in the image plane, then tilt about the
+ * horizontal axis, then yaw about the vertical axis.
+ */
+export function rotateFeatures(src: Float32Array, roll: number, tilt: number, out: Float32Array = src, yaw = 0): Float32Array {
   if (out !== src) out.set(src);
-  if (!roll && !tilt) return out;
+  if (!roll && !tilt && !yaw) return out;
   const cr = Math.cos(roll);
   const sr = Math.sin(roll);
   const ct = Math.cos(tilt);
   const st = Math.sin(tilt);
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
   const turn = (o: number) => {
     const x = src[o];
     const y = src[o + 1];
     const z = src[o + 2];
     const x1 = x * cr - y * sr;
     const y1 = x * sr + y * cr;
-    out[o] = x1;
-    out[o + 1] = y1 * ct - z * st;
-    out[o + 2] = y1 * st + z * ct;
+    const y2 = y1 * ct - z * st;
+    const z2 = y1 * st + z * ct;
+    out[o] = x1 * cy + z2 * sy;
+    out[o + 1] = y2;
+    out[o + 2] = -x1 * sy + z2 * cy;
   };
   if (src[OFF_MASK]) for (let k = 0; k < POS_DIM; k += 3) turn(OFF.Left + k);
   if (src[OFF_MASK + 1]) for (let k = 0; k < POS_DIM; k += 3) turn(OFF.Right + k);
@@ -65,6 +72,7 @@ export function rotateFeatures(src: Float32Array, roll: number, tilt: number, ou
 export class ViewEstimator {
   roll = 0;
   tilt = 0;
+  yaw = 0;
   fits = 0;
   private readonly cfg: ViewConfig;
   private readonly learner: Float32Array[] = [];
@@ -81,7 +89,7 @@ export class ViewEstimator {
 
   /** The correction applied to a learner feature vector (in place). */
   apply(f: Float32Array): Float32Array {
-    return rotateFeatures(f, this.roll, this.tilt);
+    return rotateFeatures(f, this.roll, this.tilt, f, this.yaw);
   }
 
   /** `raw`: the learner's uncorrected features; `expert`: the expert frame DTW matched them to. */
@@ -105,50 +113,46 @@ export class ViewEstimator {
   }
 
   /** Trimmed mean distance of the pairs under a correction (the best-matching `keep` share), plus the prior. */
-  private cost(roll: number, tilt: number): number {
+  private cost(roll: number, tilt: number, yaw: number): number {
     const n = this.learner.length;
     const d = this.dists;
     d.length = n;
-    for (let i = 0; i < n; i++) d[i] = frameDistance(rotateFeatures(this.learner[i], roll, tilt, this.tmp), this.expert[i], DEFAULT_WEIGHTS);
+    for (let i = 0; i < n; i++) d[i] = frameDistance(rotateFeatures(this.learner[i], roll, tilt, this.tmp, yaw), this.expert[i], DEFAULT_WEIGHTS);
     d.sort((a, b) => a - b);
     const k = Math.max(1, Math.round(n * this.cfg.keep));
     let s = 0;
     for (let i = 0; i < k; i++) s += d[i];
-    return s / k + this.cfg.prior * (roll * roll + tilt * tilt);
+    return s / k + this.cfg.prior * (roll * roll + tilt * tilt + yaw * yaw);
   }
 
   /** Pattern search from the current estimate (8° steps, halved down to 1°), then a step toward the best. */
   fit(): void {
     const max = this.cfg.maxAngle;
-    let br = this.roll;
-    let bt = this.tilt;
-    const here = this.cost(br, bt);
+    const cur = [this.roll, this.tilt, this.yaw];
+    const here = this.cost(cur[0], cur[1], cur[2]);
     let best = here;
+    const b = [...cur];
     for (let step = 8 * DEG; step >= DEG - 1e-9; ) {
       let moved = false;
-      for (const [dr, dt] of [
-        [step, 0],
-        [-step, 0],
-        [0, step],
-        [0, -step],
-      ]) {
-        const r = br + dr;
-        const tl = bt + dt;
-        if (Math.abs(r) > max || Math.abs(tl) > max) continue;
-        const c = this.cost(r, tl);
-        if (c < best) {
-          best = c;
-          br = r;
-          bt = tl;
-          moved = true;
-          break;
+      for (let axis = 0; axis < 3 && !moved; axis++)
+        for (const sign of [1, -1]) {
+          const c3 = [...b];
+          c3[axis] += sign * step;
+          if (Math.abs(c3[axis]) > max) continue;
+          const c = this.cost(c3[0], c3[1], c3[2]);
+          if (c < best) {
+            best = c;
+            b[axis] = c3[axis];
+            moved = true;
+            break;
+          }
         }
-      }
       if (!moved) step /= 2;
     }
     this.fits++;
     if (best > here * (1 - this.cfg.minGain)) return; // not worth turning for
-    this.roll += this.cfg.alpha * (br - this.roll);
-    this.tilt += this.cfg.alpha * (bt - this.tilt);
+    this.roll += this.cfg.alpha * (b[0] - this.roll);
+    this.tilt += this.cfg.alpha * (b[1] - this.tilt);
+    this.yaw += this.cfg.alpha * (b[2] - this.yaw);
   }
 }

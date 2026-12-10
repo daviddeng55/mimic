@@ -17,10 +17,10 @@ const frames = pack.frames.filter((f) => f.hands.length === 2).slice(0, 240);
 const feats = frames.map((f) => frameFeatures(f, { aspect }));
 
 /** the same frame seen by a camera turned by roll / tilt */
-function turned(f: HandFrame, roll: number, tilt: number): Float32Array {
+function turned(f: HandFrame, roll: number, tilt: number, yaw = 0): Float32Array {
   const hands = f.hands.map((h) => {
     const lm = Array.from(h.lm);
-    viewRotate(lm, aspect, roll, tilt);
+    viewRotate(lm, aspect, roll, tilt, yaw);
     return { ...h, lm };
   });
   return frameFeatures({ t: f.t, hands }, { aspect });
@@ -50,11 +50,19 @@ describe('view', () => {
     });
   }
 
+  it('learns a camera turned 20° to the side (yaw)', () => {
+    const v = new ViewEstimator();
+    for (let i = 0; i < feats.length; i++) v.observe(turned(frames[i], 0, 0, 20 * DEG), feats[i], i / 30);
+    expect(Math.abs(v.yaw / DEG + 20)).toBeLessThan(5);
+    expect(Math.abs(v.roll / DEG)).toBeLessThan(3);
+  });
+
   it('stays level for a level camera', () => {
     const v = new ViewEstimator();
     for (let i = 0; i < feats.length; i++) v.observe(feats[i], feats[i], i / 30);
     expect(v.roll).toBe(0);
     expect(v.tilt).toBe(0);
+    expect(v.yaw).toBe(0);
   });
 
   it('a fit is cheap enough for live use', () => {

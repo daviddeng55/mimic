@@ -447,9 +447,10 @@ export interface CameraSpec {
   labelFlip: number;
   /** per frame per hand: probability a finger is mis-tracked for 2–6 frames */
   glitch: number;
-  /** camera roll (rad, in the image plane) and tilt (rad, about the image's horizontal axis) */
+  /** camera roll (rad, in the image plane), tilt (rad, about the image's horizontal axis) and yaw (rad, about its vertical axis) */
   roll?: number;
   tilt?: number;
+  yaw?: number;
 }
 
 interface HandNoiseState {
@@ -461,8 +462,10 @@ interface HandNoiseState {
   freq: number[];
 }
 
-/** A camera turned about the frame centre: roll in the image plane, then tilt about the horizontal axis (orthographic). */
-export function viewRotate(lm: Float32Array | number[], aspect: number, roll: number, tilt: number): void {
+/** A camera turned about the frame centre: roll in the image plane, tilt about the horizontal axis, then yaw about the vertical (orthographic). */
+export function viewRotate(lm: Float32Array | number[], aspect: number, roll: number, tilt: number, yaw = 0): void {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
   const cr = Math.cos(roll);
   const sr = Math.sin(roll);
   const ct = Math.cos(tilt);
@@ -474,6 +477,7 @@ export function viewRotate(lm: Float32Array | number[], aspect: number, roll: nu
     let z = lm[i + 2] * aspect;
     [x, y] = [x * cr - y * sr, x * sr + y * cr];
     [y, z] = [y * ct - z * st, y * st + z * ct];
+    [x, z] = [x * cy + z * sy, -x * sy + z * cy];
     lm[i] = (x + cx) / aspect;
     lm[i + 1] = y + 0.5;
     lm[i + 2] = z / aspect;
@@ -571,7 +575,7 @@ export class SimCamera {
         continue;
       }
       const lm = renderHand(p, side, c.aspect);
-      if (c.roll || c.tilt) viewRotate(lm, c.aspect, c.roll ?? 0, c.tilt ?? 0);
+      if (c.roll || c.tilt || c.yaw) viewRotate(lm, c.aspect, c.roll ?? 0, c.tilt ?? 0, c.yaw ?? 0);
       let outside = 0;
       for (let i = 0; i < 21; i++) {
         const j = i === 0 ? 0 : ((i - 1) % 4) / 3;
