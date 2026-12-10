@@ -371,8 +371,8 @@ changed and gives the same grader on both, on identical reps).
 | D15 | **with the other hand resting in view, diagnose the hand that moves.** Until the coach has decided whether the learner mirrors the expert, two hypotheses run and the leader (lower live cost) speaks. With a one-hand skill and the other hand resting in view, the mirrored hypothesis follows the resting hand. During a wrong attempt (palm flipped) a still hand can fit better than the moving one, so the resting hand was diagnosed: *off-track* with the palm-flip template at 0.65, against 0.12 for the real hand (all 4 test flip-palm → off-track cells had a resting hand). Now a hypothesis whose working hand has moved ≥ 0.5 × the expert's move beats one whose working hand has moved < 0.25 ×. On the eval it fixes 3 steps and changes 4 *wave* on "make a fist" from off-track to hand-open / wrong-way: those were right by accident, diagnosed on the resting hand. Net dev −0.5, test +0.2 points; held-out unchanged. Kept because diagnosing the resting hand is wrong, and a resting hand in view is common on a real webcam | 85.1 % / 85.1 % (8) | 85.3 % / 86.9 % (5) |
 | D16 | **adaptive smoothing for noisy cameras** (see "Noisy camera"): on the eval's own cameras one dev step changes (84.8 %) and test gains a false alarm (6); at 2× jitter recall goes 71.1 → 77.0 % (dev), 67.6 → 72.6 % (test), and false alarms 24 → 1, 13 → 4 | 84.8 % / 84.8 % (8) | 85.3 % / 86.7 % (6) |
 | D17 | **holding still is judged against the measured jitter** (max(0.12, 0.55 × jitter) between 0.25 s windows; the tracker's jitter now travels with each frame). On the eval's cameras nothing changes; at 2× jitter recall goes 77.0 → 80.9 % (dev), 72.6 → 80.1 % (test), with false alarms 1 → 5, 4 → 6 (0.65 × gave 82.6 / 81.3 % with 13 / 11 false alarms); at 3× it goes 66.0 → 79.0 %, 60.8 → 77.7 % | 84.8 % / 84.8 % (8) | 85.3 % / 86.7 % (6) |
-| D18 | **slow learners: the coach learns the learner's pace.** Median (time taken ÷ expert time) over the last 6 steps completed without a tip, ÷ 1.6, clamped 1–3×, stretches the diagnosis timers and the step timeout. With every simulated learner 1.5× slower (up to 3× the expert's time) false alarms were 32 / 29 (a correct beginner told "you stopped half way" or "previous step"); now 20 / 19, recall 80.2 → 80.7 % (dev), 81.1 → 80.5 % (test). Cost at normal pace: test recall 85.3 → 84.5 %. paceRef 1.3 gave 20 / 18 but broke the 60-second demo's planned mistakes (step timed out before the half-way tip); 1.0 lost 2 % recall. Skipping 'incomplete' while moving alone: 32 → 31 | 84.8 % / 84.8 % (9) | 84.5 % / 86.2 % (6) |
 | D18 | **learned pace** (see "Slow learners"): the diagnosis timers and the step timeout stretch with how much slower than the expert the learner works. With learners 1.5× slower, false alarms 32 → 20 (dev), 29 → 19 (test). At the eval's pace: dev unchanged, test recall 85.3 → 84.5 %, step accuracy 98.7 → 98.5 % (a longer timeout lets two wrong steps through). Held-out: 80.9 % / 84.4 %, 0 false alarms | 84.8 % / 84.8 % (9) | 84.5 % / 86.2 % (6) |
+| D19 | **the settle wait stretches with pace too** (1.2 s × pace before a learner who stopped moving is diagnosed; this change landed in commit 0224ed6). Most of the false alarms left with slow learners fired on the settled trigger 2–5 s into the step, when a slow beginner paused mid-move. Learners 1.5× slower: false alarms 20 → 15 (dev), 19 → 13 (test). At the eval's pace: false alarms 9 → 5, 6 → 4; dev recall 84.8 → 83.6 % (5 steps), test unchanged; coach accuracy 94.0 → 93.9 %, 92.7 → 92.8 %. Held-out: 80.1 % / 83.7 %, 0 false alarms (1.5× slower: 1, was 5) | 83.6 % / 84.4 % (5) | 84.5 % / 86.6 % (4) |
 | — | tried, not adopted (after D12): two cues for the largest cell left, *static* named *previous* (13 on test). (a) "went back to the previous step's start": static learners named previous got within 0.22 × the previous step's reach of its start (median), the same as real repeats (0.20). (b) "share of the attempt away from where it ended": 0.27 vs 0.42 on test, but dev overlaps (0.40 vs 0.52). 13 of the 19 cases follow a step the learner also did not do: they catch up by making the previous step's movement (0.6 s) and then stand, which is what a repeat of the previous step looks like. The labels stay as they are, and the ambiguity is counted against the coach | — | — |
 | — | tried, not adopted (after D10): faster tips from shorter waits. Settle 1.2 → 0.9 / 0.7 s: time to tip 6.2 → 5.7 / 5.3 s (dev), recall 79.5 → 80.2 / 79.0 %, but false alarms 7 → 15 / 24 (test 5 → 11 / 17). Idle 4 s / 2× → 3 s / 1.5×: test recall 78.1 → 77.1 %, false alarms 5 → 10. Also tried a "back and forth" cue for waving (path travelled ÷ furthest reach): wave p50 4.5 vs 3.6–5.1 for the other mistakes and 4.5 for correct steps, so no signal over tracking noise | 80.2 % / 81.2 % (15) at 0.9 s | 79.1 % / 83.3 % (11) at 0.9 s |
 | — | tried, not adopted: name mistakes sooner for learners who keep moving (fallback timer 10 s → 7 / 5 / 4 s). Time to tip 6.1 → 5.9 / 5.0 / 4.0 s, but recall 78.7 → 75.3 / 73.6 / 69.9 % and false alarms 16 → 17 / 35 / 67. Most of the wait is the move itself plus 1.2 s of stillness: a wrong move can only be named once it is done | 75.3 % / 74.9 % (17) at 7 s | 73.4 % / 75.4 % (12) at 7 s |
@@ -429,18 +429,6 @@ Step accuracy (dev / test; false fail = right steps failed):
 Diagnosis through a turned camera (dev recall / precision): roll 15° 76.8 % / 75.7 %, tilt 25°
 72.6 % / 72.3 %. `npm test` guards a 12° roll + 15° tilt slice at ≥ 93 %.
 
-### Slow learners
-
-`EVAL_HUMAN='{"speedX":1.5}'` makes every simulated learner 1.5× slower (the eval already
-draws 0.75–2× the expert's time; this stretches it to 1.1–3×). Faster learners (0.7×) are no
-problem (dev 85.1 %, 7 false alarms).
-
-| learners 1.5× slower | recall (dev / test) | precision | false alarms |
-|---|---|---|---|
-| fixed timers | 80.2 % / 81.1 % | 76.6 % / 79.8 % | 32 / 29 |
-| timers stretched by measured pace (D18) | 80.7 % / 80.5 % | 79.1 % / 80.8 % | **20 / 19** |
-| held-out skill, paced | 77.3 % | 79.0 % | 5 |
-
 ### Noisy camera
 
 The eval's cameras have the landmark jitter of a decent webcam in good light (wrist σ 1.2–3.5 %
@@ -491,6 +479,9 @@ A learner at the expert's pace (ratios up to ~1.6 with reaction time) is unaffec
 | 1.5× slower, fixed timers | 98.7 % / 97.8 % | 80.2 % / 76.6 %, 81.1 % / 79.8 % | 32, 29 |
 | 1.5× slower, learned pace | **98.8 % / 98.0 %** | **80.7 % / 79.1 %, 80.5 % / 80.8 %** | **20, 19** |
 | held-out skill, 1.5× slower, learned pace | 98.0 % | 77.3 % / 79.0 % | 5 |
+| eval pace, + settle time stretched by pace (D19) | 99.3 % / 98.5 % | 83.6 % / 84.4 %, 84.5 % / 86.6 % | **5, 4** |
+| 1.5× slower, + settle time stretched by pace (D19) | 98.8 % / 98.0 % | 79.5 % / 79.1 %, 80.3 % / 81.6 % | **15, 13** |
+| held-out skill, 1.5× slower, + settle (D19) | 98.0 % | 76.6 % / 80.6 % | 1 |
 
 A reference of 1.3 instead of 1.6 cut false alarms a little more (20 / 18) but stretched the
 60-second demo's timing. Its learner works at ~1.4× the expert, so a "half way" step timed out

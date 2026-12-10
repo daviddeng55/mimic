@@ -25,3 +25,7 @@ labelled set next to the synthetic one (`eval/`).
   run; it passed 6/6 times alone (with and without the loop-13 change) and 40/40 on the next
   full run. Looks like load-dependent timing in the two-tab phone test, not a coach regression.
   Not fixed; watch for it.
+- 09:17 — a full `npm run e2e` timed out once in `demo-tour` ("waiting for the rod chapter") and
+  once in `phone-rep` ("the phone session ending"); the next full run was 40/40. Two Claude
+  sessions were running evals at the time, so this is load-dependent timing again.
+
