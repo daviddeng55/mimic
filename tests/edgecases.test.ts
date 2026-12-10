@@ -8,7 +8,7 @@ import { Calibrator } from '../src/core/calibration';
 import { CoachEngine, type CoachEvent } from '../src/core/coachEngine';
 import { expertFixture, gaussian, learnerFixture, mulberry32, renderHand } from '../src/core/fixture';
 import { palmSize, toIsotropic } from '../src/core/features';
-import type { RawHand } from '../src/core/handAssign';
+import { dedupe, type RawHand } from '../src/core/handAssign';
 import { HandedCoach, type Handedness } from '../src/core/handedCoach';
 import { HandTracking } from '../src/core/tracking';
 import type { HandFrame, HandObs, Side } from '../src/core/types';
@@ -114,7 +114,7 @@ describe('edge: one hand', () => {
     expect([...sides]).toHaveLength(1);
   });
 
-  it.skip('one hand reported twice (both labels, same place) is one hand' /* B4 */, () => {
+  it('one hand reported twice (both labels, same place) is one hand', () => {
     const tr = new HandTracking();
     const rand = mulberry32(3);
     let doubles = 0;
@@ -124,6 +124,17 @@ describe('edge: one hand', () => {
       if (tr.process([a, b], k / 30, A).hands.length > 1) doubles++;
     }
     expect(doubles).toBe(0);
+  });
+
+  it('two real hands clasped together are not merged', () => {
+    const tr = new HandTracking();
+    for (const curl of [0, 0.5, 0.9]) {
+      const p = { ...pose(0.5), curl: [curl, curl, curl, curl, curl] as [number, number, number, number, number] };
+      const r = tr.process([{ side: 'Right', score: 0.9, lm: renderHand(p, 'Right', A) }, { side: 'Left', score: 0.8, lm: renderHand({ ...p, x: 0.51 }, 'Left', A) }], curl, A);
+      expect(r.hands).toHaveLength(2);
+    }
+    // nor are any two hands of the expert's square knot
+    for (const f of pack.frames) if (f.hands.length === 2) expect(dedupe(f.hands)).toHaveLength(2);
   });
 
   it('a learner who only shows one hand of a two-hand skill is told to show the other', () => {
