@@ -22,6 +22,7 @@ import { ConsentError, currentLearner, getPrefs, hasConsent, listLearners, saveL
 import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
+import { setHidden, setStyle, setText, SizeCache } from '../ui/patch';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
@@ -103,7 +104,6 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let detMs = 0;
   let matchMs = 0;
   let lastFrameAt = 0;
-  let lastSideRender = 0;
   let warm = 0; // frames processed this session; the first few include MediaPipe warm-up
   /** frame-to-feedback: camera capture → overlay and HUD drawn in a rendering update */
   const latency = new LatencyMeter(600);
@@ -188,6 +188,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     startMsg,
   );
   const result = h('div', { class: 'co-result', hidden: true });
+  const sizes = new SizeCache();
   const stage = h('div', { class: 'stage co-stage' }, video, sceneCanvas, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, qrPanel, result);
 
   const tipText = h('span', { class: 'co-tip-text' }, 'Tips appear here when you drift from the expert.');
@@ -293,6 +294,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   );
   video.classList.toggle('mirrored', prefs.mirror);
   sceneCanvas.classList.toggle('mirrored', prefs.mirror);
+  sizes.observe(overlay);
+  sizes.observe(expertCanvas);
 
   // ---------------------------------------------------------------- pack selection
   async function fillPacks(): Promise<void> {
@@ -672,7 +675,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       demoCal = false;
       stopAll();
       empty.hidden = false;
-      hudL.textContent = 'IDLE';
+      renderSide(true);
     }
     engine.reset();
     resetRepState();
@@ -907,7 +910,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     stopAll();
     empty.hidden = false;
     result.hidden = true;
-    hudL.textContent = 'IDLE';
+    renderSide(true);
     hudR.textContent = '';
     drawStage();
   });
@@ -1068,49 +1071,76 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   // ---------------------------------------------------------------- side panel
+  // side panel and HUD nodes that change every frame are built once and patched in place
+  const angVal = h('div', { class: 'co-angle-val num' }, '—');
+  const angTarget = h('div', { class: 'num' }, '—');
+  const angDelta = h('div', { class: 'num' }, '—');
+  const angHold = h('div', { class: 'num' }, '—');
+  angleRow.append(
+    h('div', {}, h('div', { class: 'label' }, 'Bend'), angVal),
+    h('div', {}, h('div', { class: 'label' }, 'Target'), angTarget),
+    h('div', {}, h('div', { class: 'label' }, 'Δ'), angDelta),
+    h('div', {}, h('div', { class: 'label' }, 'Hold'), angHold),
+  );
+  const hudOn = h('span', { class: 'on' }, '');
+  const hudMode = document.createTextNode('IDLE');
+  const hudStats = document.createTextNode('');
+  hudL.replaceChildren(hudOn, hudMode, hudStats);
+  let liveCell: HTMLElement | null = null;
+  let liveCellIdx = -1;
+  let lastHudStats = 0;
+
+  /** Updates the side panel and HUD. Writes only what changed; HUD timings refresh at 4 Hz. */
   function renderSide(force: boolean): void {
     const now = performance.now();
-    if (!force && now - lastSideRender < 90) return;
-    lastSideRender = now;
     const pack = P();
     const n = engine.stepCount;
     const done = engine.state === 'done';
     const i = Math.min(engine.step, n - 1);
-    stepNo.textContent = done ? `REP COMPLETE · ${n} / ${n}` : `STEP ${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`;
-    stepLabel.textContent = done ? 'Well done — see the scores below.' : pack.steps[i].label;
+    setText(stepNo, done ? `REP COMPLETE · ${n} / ${n}` : `STEP ${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`);
+    setText(stepLabel, done ? 'Well done — see the scores below.' : pack.steps[i].label);
     const u = lastUpdate;
     const prog = done ? 1 : u && engine.state === 'active' ? u.progress : 0;
-    (stepMeter.firstElementChild as HTMLElement).style.width = `${prog * 100}%`;
+    setStyle(stepMeter.firstElementChild as HTMLElement, 'width', `${(prog * 100).toFixed(1)}%`);
     const live = u && engine.state === 'active' ? u.live : NaN;
-    liveNum.textContent = engine.state === 'waiting' ? '—' : done ? fmtPct(engine.total()) : fmtPct(live);
-    pctEl.hidden = liveNum.textContent === '—';
-    liveNum.style.color = done ? scoreColor(engine.total()) : scoreColor(live);
-    liveCaption.textContent = done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match';
-    (gauge.firstElementChild as HTMLElement).style.left = `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0))}%`;
-    stepScoreEl.textContent = u && engine.state === 'active' && Number.isFinite(u.dtw?.fullCost ?? NaN) && u.progress > 0.5 ? `${fmtPct(u.stepScore)} %` : '—';
-    const cur = scoreBody.querySelector<HTMLElement>(`tr[data-i="${i}"] .live`);
-    if (cur && !done && engine.state === 'active') {
-      cur.textContent = fmtPct(live);
-      cur.style.color = scoreColor(live);
+    const liveText = engine.state === 'waiting' ? '—' : done ? fmtPct(engine.total()) : fmtPct(live);
+    setText(liveNum, liveText);
+    setHidden(pctEl, liveText === '—');
+    setStyle(liveNum, 'color', done ? scoreColor(engine.total()) : scoreColor(live));
+    setText(liveCaption, done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match');
+    setStyle(gauge.firstElementChild as HTMLElement, 'left', `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0)).toFixed(1)}%`);
+    setText(stepScoreEl, u && engine.state === 'active' && Number.isFinite(u.dtw?.fullCost ?? NaN) && u.progress > 0.5 ? `${fmtPct(u.stepScore)} %` : '—');
+    if (liveCellIdx !== i || (liveCell && !liveCell.isConnected)) {
+      liveCell = scoreBody.querySelector<HTMLElement>(`tr[data-i="${i}"] .live`);
+      liveCellIdx = i;
+    }
+    if (liveCell && !done && engine.state === 'active') {
+      setText(liveCell, fmtPct(live));
+      setStyle(liveCell, 'color', scoreColor(live));
     }
     const ang = u?.angle;
-    angleRow.hidden = !engine.isAngleStep || done;
+    setHidden(angleRow, !engine.isAngleStep || done);
     if (!angleRow.hidden) {
       const chk = pack.steps[i].angle!;
       const val = ang && Number.isFinite(ang.value) ? ang.value : NaN;
       const delta = val - chk.target;
-      angleRow.replaceChildren(
-        h('div', {}, h('div', { class: 'label' }, 'Bend'), h('div', { class: 'co-angle-val num', style: `color:${Number.isFinite(val) ? (ang!.within ? 'var(--good)' : 'var(--attn)') : 'var(--ink-4)'}` }, Number.isFinite(val) ? `${val.toFixed(1)}°` : '—')),
-        h('div', {}, h('div', { class: 'label' }, 'Target'), h('div', { class: 'num' }, `${chk.target}° ±${chk.tol}`)),
-        h('div', {}, h('div', { class: 'label' }, 'Δ'), h('div', { class: 'num' }, Number.isFinite(delta) ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}°` : '—')),
-        h('div', {}, h('div', { class: 'label' }, 'Hold'), h('div', { class: 'num' }, `${((ang?.hold ?? 0) * chk.holdSec).toFixed(1)} / ${chk.holdSec.toFixed(1)} s`)),
-      );
+      setText(angVal, Number.isFinite(val) ? `${val.toFixed(1)}°` : '—');
+      setStyle(angVal, 'color', Number.isFinite(val) ? (ang!.within ? 'var(--good)' : 'var(--attn)') : 'var(--ink-4)');
+      setText(angTarget, `${chk.target}° ±${chk.tol}`);
+      setText(angDelta, Number.isFinite(delta) ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}°` : '—');
+      setText(angHold, `${((ang?.hold ?? 0) * chk.holdSec).toFixed(1)} / ${chk.holdSec.toFixed(1)} s`);
     }
-    totalEl.textContent = engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—';
-    const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
-    hudL.innerHTML = `${mode === 'camera' ? `<span class="on">● ${phoneStream ? 'PHONE' : 'CAM'}</span>${calPanel ? ' CALIBRATION' : ''}` : mode === 'demo' ? `<span class="on">● DEMO</span> ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
+    setText(totalEl, engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—');
+    setText(hudOn, mode === 'camera' ? `● ${phoneStream ? 'PHONE' : 'CAM'}` : mode === 'demo' ? '● DEMO' : '');
+    setText(hudMode, mode === 'camera' ? (calPanel ? ' CALIBRATION' : '') : mode === 'demo' ? ` ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE');
+    if (force || now - lastHudStats >= 250) {
+      lastHudStats = now;
+      const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
+      const lat = mode === 'camera' && latency.count ? ` · LAT ${latency.stats().p50.toFixed(0)} MS` : '';
+      setText(hudStats, ` · ${fps.toFixed(1)} FPS${det}${lat} · MATCH ${matchMs.toFixed(2)} MS`);
+    }
     const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
-    hudR.textContent = `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`;
+    setText(hudR, `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`);
     sendPhoneStatus();
   }
 
@@ -1175,7 +1205,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       // keep the whole stage on screen: width limited by the viewport height
       stage.style.width = `min(100%, calc((100vh - 300px) * ${aspect.toFixed(4)}))`;
     }
-    const v = fitCanvas(overlay, aspect, prefs.mirror);
+    const v = fitCanvas(overlay, aspect, prefs.mirror, sizes.get(overlay));
     const ctx = overlay.getContext('2d')!;
     ctx.clearRect(0, 0, v.w, v.h);
     const paper = mode !== 'camera' && !rodDemo;
@@ -1270,6 +1300,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // expert loop inset (its own clock)
   let insetRaf = 0;
   let insetKey = '';
+  let insetBoxKey = '';
+  let insetBox = { cx: 0.5, cy: 0.5, zoom: 1 };
   const insetStart = performance.now();
   function drawInset(): void {
     insetRaf = requestAnimationFrame(drawInset);
@@ -1277,11 +1309,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const i0 = Math.min(engine.step, pack.steps.length - 1);
     const s0 = pack.steps[i0];
     const k0 = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (s0.end - s0.start + Math.round(pack.fps * 0.6));
-    const key = `${pack.id}:${engine.handed}:${i0}:${k0}:${prefs.mirror}:${expertCanvas.clientWidth}`;
+    const key = `${pack.id}:${engine.handed}:${i0}:${k0}:${prefs.mirror}:${sizes.get(expertCanvas).w}`;
     if (key === insetKey) return; // content only changes at the pack's frame rate
     insetKey = key;
     const a = packAspect(pack);
-    const v = fitCanvas(expertCanvas, a, prefs.mirror);
+    const v = fitCanvas(expertCanvas, a, prefs.mirror, sizes.get(expertCanvas));
     const ctx = expertCanvas.getContext('2d')!;
     ctx.drawImage(
       cachedLayer('inset', v.w, v.h, (c) => {
@@ -1304,7 +1336,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const k = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (len + hold);
     const f = pack.frames[s.start + Math.min(len - 1, k)];
     // crop to the hands so the motion is readable
-    const box = handsBox(pack.frames.slice(s.start, s.end));
+    const boxKey = `${pack.id}:${engine.handed}:${s.start}:${s.end}`;
+    if (boxKey !== insetBoxKey) {
+      insetBox = handsBox(pack.frames.slice(s.start, s.end));
+      insetBoxKey = boxKey;
+    }
+    const box = insetBox;
     const view: View = { ...v };
     const map = (hd: HandObs) => {
       const lm = hd.lm.slice();
@@ -1367,6 +1404,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     source?.close();
     source = null;
     cancelAnimationFrame(paintRaf);
+    sizes.disconnect();
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('mimic:active-pack', onActive);
