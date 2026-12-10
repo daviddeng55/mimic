@@ -174,6 +174,7 @@ export function sequenceFeatures(frames: readonly HandFrame[], opts: FeatureOpti
 export interface DistanceWeights {
   pos: number;
   ang: number;
+  /** weight of the inter-hand term relative to one hand */
   inter: number;
   /** depth (z) is MediaPipe's noisiest axis; down-weight it. */
   z: number;
@@ -185,9 +186,17 @@ export interface DistanceWeights {
   interScale: number;
   /** cost when the expert frame shows no hands at all */
   unknown: number;
+  /**
+   * Power of the generalised mean over a hand's five fingers. 1 is a plain mean, in which one
+   * wrong finger is diluted by four right ones. Higher powers let the worst finger dominate,
+   * while uniform small errors (tracking noise) keep the same cost.
+   */
+  fingerPower: number;
+  /** Power of the generalised mean over the two hands and the inter-hand term (2 = RMS). */
+  partPower: number;
 }
 
-export const DEFAULT_WEIGHTS: DistanceWeights = { pos: 1, ang: 1, inter: 0.7, z: 0.5, missing: 0.9, interCap: 4, interScale: 0.5, unknown: 0.3 };
+export const DEFAULT_WEIGHTS: DistanceWeights = { pos: 1, ang: 1, inter: 0.35, z: 0.5, missing: 0.9, interCap: 4, interScale: 0.5, unknown: 0.3, fingerPower: 3, partPower: 4 };
 
 /** Mean per-joint position error (palm units) between two hands' feature blocks. */
 export function handPosError(a: Float32Array, b: Float32Array, off: number, z = DEFAULT_WEIGHTS.z): number {
@@ -210,6 +219,50 @@ export function handAngError(a: Float32Array, b: Float32Array, off: number): num
   return sum / ANG_DIM;
 }
 
+/** x^p for the powers used here (fast paths for the common ones). */
+function pow(x: number, p: number): number {
+  if (p === 1) return x;
+  if (p === 2) return x * x;
+  if (p === 3) return x * x * x;
+  if (p === 4) {
+    const x2 = x * x;
+    return x2 * x2;
+  }
+  return Math.pow(x, p);
+}
+
+function root(x: number, p: number): number {
+  if (p === 1) return x;
+  if (p === 2) return Math.sqrt(x);
+  return Math.pow(x, 1 / p);
+}
+
+/**
+ * One hand's error: per finger, the mean position error of its four joints (palm units) and
+ * the mean flexion error of its three joints (fraction of π); fingers combined by a
+ * generalised mean of power `fingerPower` (1 = the mean over all joints).
+ */
+export function handError(a: Float32Array, b: Float32Array, off: number, w: DistanceWeights = DEFAULT_WEIGHTS): number {
+  const p = w.fingerPower;
+  const wh = w.pos + w.ang;
+  let acc = 0;
+  for (let f = 0; f < 5; f++) {
+    let pos = 0;
+    for (let k = 0; k < 4; k++) {
+      const o = off + (f * 4 + k) * 3;
+      const dx = a[o] - b[o];
+      const dy = a[o + 1] - b[o + 1];
+      const dz = (a[o + 2] - b[o + 2]) * w.z;
+      pos += Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    let ang = 0;
+    const oa = off + POS_DIM + f * 3;
+    for (let k = 0; k < 3; k++) ang += Math.abs(a[oa + k] - b[oa + k]);
+    acc += pow((w.pos * (pos / 4) + w.ang * (ang / 3)) / wh, p);
+  }
+  return root(acc / 5, p);
+}
+
 /**
  * Distance between a learner frame `a` and a reference (expert) frame `b`. ≈0 for the same
  * pose, ≈0.1 for MediaPipe jitter, ≥0.5 for clearly different poses.
@@ -218,24 +271,23 @@ export function handAngError(a: Float32Array, b: Float32Array, off: number): num
  * by the rope or the other hand in the video), so the learner is not penalised for showing
  * it; a hand the expert shows but the learner does not is penalised.
  *
- * Per-hand terms (and the inter-hand term) are combined as a weighted RMS rather than a
- * mean, so one badly wrong hand cannot hide behind one perfect hand.
+ * Per-hand terms (and the inter-hand term) are combined as a weighted generalised mean of
+ * power `partPower` rather than a plain mean, so one badly wrong hand cannot hide behind one
+ * perfect hand; within a hand, likewise for one wrong finger (`fingerPower`).
  */
 export function frameDistance(a: Float32Array, b: Float32Array, w: DistanceWeights = DEFAULT_WEIGHTS): number {
   let sum = 0;
   let wsum = 0;
-  const wh = w.pos + w.ang;
+  const P = w.partPower;
   for (let s = 0; s < 2; s++) {
     const pa = a[OFF_MASK + s] > 0.5;
     const pb = b[OFF_MASK + s] > 0.5;
     if (pa && pb) {
-      const off = s * HAND_DIM;
-      const t = (w.pos * handPosError(a, b, off, w.z) + w.ang * handAngError(a, b, off)) / wh;
-      sum += wh * t * t;
-      wsum += wh;
+      sum += pow(handError(a, b, s * HAND_DIM, w), P);
+      wsum += 1;
     } else if (pb && !pa) {
-      sum += wh * w.missing * w.missing;
-      wsum += wh;
+      sum += pow(w.missing, P);
+      wsum += 1;
     }
   }
   if (a[OFF_MASK] > 0.5 && a[OFF_MASK + 1] > 0.5 && b[OFF_MASK] > 0.5 && b[OFF_MASK + 1] > 0.5) {
@@ -243,10 +295,10 @@ export function frameDistance(a: Float32Array, b: Float32Array, w: DistanceWeigh
     const dy = a[OFF_INTER + 1] - b[OFF_INTER + 1];
     const dz = (a[OFF_INTER + 2] - b[OFF_INTER + 2]) * w.z;
     const t = Math.min(Math.sqrt(dx * dx + dy * dy + dz * dz), w.interCap) * w.interScale;
-    sum += w.inter * t * t;
+    sum += w.inter * pow(t, P);
     wsum += w.inter;
   }
-  if (wsum > 0) return Math.sqrt(sum / wsum);
+  if (wsum > 0) return root(sum / wsum, P);
   // Nothing comparable. If the expert frame is empty but the learner is there, return a
   // neutral cost so DTW neither rushes into nor avoids these frames.
   return a[OFF_MASK] > 0.5 || a[OFF_MASK + 1] > 0.5 ? w.unknown : 0;

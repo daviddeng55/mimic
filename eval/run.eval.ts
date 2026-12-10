@@ -7,10 +7,14 @@
  *   EVAL_ONLY    only attempts whose id contains this text
  *   EVAL_WRITE   0 = print only, do not touch EVAL.md or eval/results
  *   EVAL_LABEL   grader label for the results header (default: the git revision)
+ *   EVAL_WEIGHTS JSON overrides for DEFAULT_WEIGHTS (distance), for parameter sweeps
+ *   EVAL_COACH   JSON overrides for DEFAULT_COACH (engine), for parameter sweeps
  */
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
+import { DEFAULT_COACH } from '../src/core/coachEngine';
+import { DEFAULT_WEIGHTS } from '../src/core/features';
 import { expertFixture } from '../src/core/fixture';
 import { compactFrames } from '../src/core/skillpack';
 import type { SkillPack } from '../src/core/types';
@@ -23,7 +27,10 @@ const env = process.env;
 const SPLITS: Split[] = env.EVAL_SPLIT === 'dev' ? ['dev'] : env.EVAL_SPLIT === 'test' ? ['test'] : ['dev', 'test'];
 const N = Number(env.EVAL_N ?? 80);
 const ONLY = env.EVAL_ONLY ?? '';
-const WRITE = env.EVAL_WRITE !== '0' && !ONLY && N === 80 && SPLITS.length === 2;
+const OVERRIDES = !!(env.EVAL_WEIGHTS || env.EVAL_COACH);
+const WRITE = env.EVAL_WRITE !== '0' && !ONLY && N === 80 && SPLITS.length === 2 && !OVERRIDES;
+if (env.EVAL_WEIGHTS) Object.assign(DEFAULT_WEIGHTS, JSON.parse(env.EVAL_WEIGHTS));
+if (env.EVAL_COACH) Object.assign(DEFAULT_COACH, JSON.parse(env.EVAL_COACH));
 
 function gitLabel(): string {
   try {
