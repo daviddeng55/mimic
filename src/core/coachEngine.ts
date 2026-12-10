@@ -72,6 +72,13 @@ export interface CoachConfig {
   incompleteFrac: number;
   /** a mistake can be named this long after a generic tip (s) */
   afterTipSec: number;
+  /**
+   * Learner pace: the diagnosis timers stretch by (median time taken ÷ expert's time over the
+   * learner's recent completed steps) ÷ paceRef, clamped to 1…paceMax. A slow beginner pausing
+   * mid-move is not told they stopped half way.
+   */
+  paceRef: number;
+  paceMax: number;
   /** the learner has started the step once their pose is this far from where they began it,
    *  as a fraction of how far the expert's pose travels in the step (and at least `movedMin`) */
   movedFrac: number;
@@ -117,6 +124,8 @@ export const DEFAULT_COACH: CoachConfig = {
   idleFrac: 2,
   incompleteFrac: 2.5,
   afterTipSec: 1,
+  paceRef: 1.6,
+  paceMax: 3,
   movedFrac: 0.4,
   movedMin: 0.08,
   mistake: DEFAULT_MISTAKE,
@@ -171,6 +180,8 @@ export class CoachEngine {
   readonly cfg: CoachConfig;
   readonly expert: Float32Array[][];
   readonly results: StepResult[] = [];
+  /** time taken ÷ expert time of recently completed steps (kept across reps) */
+  private paces: number[] = [];
   state: 'waiting' | 'active' | 'done' = 'waiting';
   step = 0;
   repStartT = 0;
@@ -348,6 +359,11 @@ export class CoachEngine {
       completed,
     };
     this.results.push(result);
+    // pace from steps done without help: a step completed after tips took long for another reason
+    if (completed && this.lastTipAt < this.stepStartT) {
+      this.paces.push(result.durationSec / Math.max(0.3, stepDuration(this.pack, result.index)));
+      if (this.paces.length > 6) this.paces.shift();
+    }
     events.push({ type: completed ? 'step-complete' : 'step-timeout', result });
     if (this.step + 1 >= this.stepCount) {
       this.state = 'done';
@@ -516,7 +532,7 @@ export class CoachEngine {
     }
     // track the best whole-step alignment seen, so a timeout still reports how close they got
     if (cost < this.bestTimeout) this.bestTimeout = cost;
-    if (this.activeTime > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
+    if (this.activeTime > this.pace * Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
       this.finishStep(t, false, events);
       return update;
     }
@@ -698,7 +714,15 @@ export class CoachEngine {
     return this.excursion[i];
   }
 
-  private dueDiagnosis(t: number, expertDur: number): boolean {
+  /** how much slower than the expert this learner works (1 = expert pace or faster) */
+  get pace(): number {
+    if (!this.paces.length) return 1;
+    const v = [...this.paces].sort((a, b) => a - b);
+    return Math.max(1, Math.min(this.cfg.paceMax, v[v.length >> 1] / this.cfg.paceRef));
+  }
+
+  private dueDiagnosis(t: number, dur0: number): boolean {
+    const expertDur = dur0 * this.pace;
     // a generic "match the ghost" tip must not crowd out naming the mistake: it fired just before
     // the long trigger and the step timed out before the 2.5 s gap had passed
     if (t - this.lastMistakeAt < 2.5 || t - this.lastTipAt < this.cfg.afterTipSec) return false;
@@ -740,7 +764,7 @@ export class CoachEngine {
     });
     if (!m) return null;
     // "start the move" only once they have had time to watch the ghost and begin
-    const dur = expertDurOf(this.pack, i);
+    const dur = expertDurOf(this.pack, i) * this.pace;
     if ((m.kind === 'not-started' && this.activeTime < Math.max(this.cfg.idleSec, this.cfg.idleFrac * dur)) || (m.kind === 'incomplete' && this.activeTime < this.cfg.incompleteFrac * dur)) {
       this.diagnosedAt = -Infinity;
       this.movedSince = false;

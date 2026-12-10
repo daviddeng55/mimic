@@ -3,24 +3,24 @@
  "steps": 1200,
  "right": 703,
  "wrong": 497,
- "tp": 699,
- "fn": 4,
- "tn": 485,
- "fp": 12,
- "accuracy": 0.9866666666666667,
- "balanced": 0.9850826151789829,
- "falsePass": 0.02414486921529175,
- "falseFail": 0.005689900426742532,
+ "tp": 698,
+ "fn": 5,
+ "tn": 484,
+ "fp": 13,
+ "accuracy": 0.985,
+ "balanced": 0.9833653414083362,
+ "falsePass": 0.026156941649899398,
+ "falseFail": 0.007112375533428165,
  "repAccuracy": 1,
- "firstTry": 0.9800853485064012,
- "latencyMedian": -0.21312784970873366,
- "latencyP90": -0.0296201745871727,
- "meanRight": 91.11223328591757,
- "meanWrong": 55.09999999999999,
+ "firstTry": 0.9758179231863442,
+ "latencyMedian": -0.21226174837828893,
+ "latencyP90": 0,
+ "meanRight": 91.06913229018495,
+ "meanWrong": 55.39718309859153,
  "byKind": {
   "right": {
    "n": 703,
-   "correct": 699
+   "correct": 698
   },
   "flip-palm": {
    "n": 58,
@@ -40,7 +40,7 @@
   },
   "wrong-direction": {
    "n": 82,
-   "correct": 82
+   "correct": 81
   },
   "static": {
    "n": 99,
@@ -74,7 +74,7 @@
   },
   "hand-signs": {
    "n": 400,
-   "correct": 386
+   "correct": 384
   },
   "wrap": {
    "n": 400,
@@ -88,11 +88,11 @@
   },
   "right-handed": {
    "n": 995,
-   "correct": 984
+   "correct": 982
   },
   "calibrated": {
    "n": 585,
-   "correct": 579
+   "correct": 580
   },
   "expert: knot-c": {
    "n": 200,
@@ -100,11 +100,11 @@
   },
   "16:9 camera": {
    "n": 355,
-   "correct": 347
+   "correct": 346
   },
   "30 fps": {
    "n": 625,
-   "correct": 617
+   "correct": 615
   },
   "expert: knot-d": {
    "n": 200,
@@ -120,15 +120,15 @@
   },
   "not calibrated": {
    "n": 615,
-   "correct": 605
+   "correct": 602
   },
   "4:3 camera": {
    "n": 525,
-   "correct": 521
+   "correct": 520
   },
   "profile: mixed": {
    "n": 490,
-   "correct": 486
+   "correct": 484
   },
   "≤ 20 fps": {
    "n": 360,
@@ -144,11 +144,11 @@
   },
   "expert: signs-c": {
    "n": 200,
-   "correct": 197
+   "correct": 196
   },
   "expert: signs-d": {
    "n": 200,
-   "correct": 189
+   "correct": 188
   },
   "expert: wrap-c": {
    "n": 200,

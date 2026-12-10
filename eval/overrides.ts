@@ -6,6 +6,7 @@
  *   EVAL_MISTAKE  JSON merged into DEFAULT_MISTAKE (mistake diagnosis)
  *   EVAL_VIEWCFG  JSON merged into DEFAULT_VIEW (camera-angle estimator)
  *   EVAL_VIEW     JSON {roll, tilt} in degrees: every learner camera turned by this much (stress test)
+ *   EVAL_HUMAN    JSON {speedX}: every simulated learner's pace multiplied (2 = twice as slow)
  *   EVAL_TRACK    JSON merged into DEFAULT_TRACK (landmark tracking: 1€ filter, gates)
  *   EVAL_CAM      JSON stress for every learner camera: {fps, frameDrop, frameJitter} replace the
  *                 drawn values, {noiseX, dropoutX, wobbleX} multiply them
@@ -16,7 +17,8 @@ import { DEFAULT_MISTAKE } from '../src/core/mistakes';
 import { DEFAULT_TRACK } from '../src/core/tracking';
 import { DEFAULT_VIEW } from '../src/core/view';
 
-export const OVERRIDDEN = !!(process.env.EVAL_WEIGHTS || process.env.EVAL_COACH || process.env.EVAL_HANDED || process.env.EVAL_MISTAKE || process.env.EVAL_VIEW || process.env.EVAL_VIEWCFG || process.env.EVAL_CAM || process.env.EVAL_TRACK);
+export const OVERRIDDEN = !!(process.env.EVAL_WEIGHTS || process.env.EVAL_COACH || process.env.EVAL_HANDED || process.env.EVAL_MISTAKE || process.env.EVAL_VIEW || process.env.EVAL_VIEWCFG || process.env.EVAL_CAM || process.env.EVAL_TRACK || process.env.EVAL_HUMAN);
+export const HUMAN_STRESS = process.env.EVAL_HUMAN ? (JSON.parse(process.env.EVAL_HUMAN) as { speedX?: number }) : null;
 if (process.env.EVAL_TRACK) Object.assign(DEFAULT_TRACK, JSON.parse(process.env.EVAL_TRACK));
 /** camera stress override (see EVAL_CAM), or null */
 export const CAM_STRESS = process.env.EVAL_CAM ? (JSON.parse(process.env.EVAL_CAM) as { fps?: number; frameDrop?: number; frameJitter?: number; noiseX?: number; dropoutX?: number; wobbleX?: number }) : null;

@@ -75,6 +75,21 @@
   "fps": 24
  },
  {
+  "id": "test-hand-signs-019",
+  "skill": "hand-signs",
+  "expert": "signs-d",
+  "step": 4,
+  "kind": "wrong-direction",
+  "error": "false pass",
+  "completed": true,
+  "score": 77.8,
+  "attempts": 0,
+  "handed": "right",
+  "mirror": false,
+  "aspect": 1.78,
+  "fps": 30
+ },
+ {
   "id": "test-hand-signs-025",
   "skill": "hand-signs",
   "expert": "signs-d",
@@ -88,6 +103,21 @@
   "mirror": false,
   "aspect": 1.78,
   "fps": 24
+ },
+ {
+  "id": "test-hand-signs-042",
+  "skill": "hand-signs",
+  "expert": "signs-c",
+  "step": 4,
+  "kind": "right",
+  "error": "false fail",
+  "completed": true,
+  "score": 50.3,
+  "attempts": 1,
+  "handed": "right",
+  "mirror": false,
+  "aspect": 0.56,
+  "fps": 30
  },
  {
   "id": "test-hand-signs-043",
@@ -225,18 +255,18 @@
   "fps": 24
  },
  {
-  "id": "test-wrap-022",
+  "id": "test-wrap-050",
   "skill": "wrap",
   "expert": "wrap-c",
   "step": 5,
   "kind": "right",
   "error": "false fail",
-  "completed": false,
-  "score": 82.6,
-  "attempts": 2,
+  "completed": true,
+  "score": 59.7,
+  "attempts": 1,
   "handed": "right",
   "mirror": false,
-  "aspect": 0.56,
-  "fps": 15
+  "aspect": 1.33,
+  "fps": 20
  }
 ]

@@ -12,7 +12,7 @@
 import { Calibrator, type Calibration } from '../src/core/calibration';
 import { gaussian, mulberry32, renderHand, type HandPose } from '../src/core/fixture';
 import { HandedCoach } from '../src/core/handedCoach';
-import { CAM_STRESS, HANDED_OPTIONS, VIEW } from './overrides';
+import { CAM_STRESS, HANDED_OPTIONS, HUMAN_STRESS, VIEW } from './overrides';
 import { FAIL_BELOW } from '../src/core/instructor';
 import { retargetPack } from '../src/core/retarget';
 import { HandTracking } from '../src/core/tracking';
@@ -146,7 +146,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const cal = spec.calibrated ? simulateCalibration(spec, mulberry32(spec.seed ^ 0x5bd1e995)) : null;
   const coach = new HandedCoach(pack, { handedness: 'auto', prepare: (p) => retargetPack(p, cal?.bones), ...HANDED_OPTIONS });
   const tracking = new HandTracking();
-  const learner = new SimLearner(skill, spec.plan, spec.human, rand);
+  const learner = new SimLearner(skill, spec.plan, HUMAN_STRESS ? { ...spec.human, speed: spec.human.speed * (HUMAN_STRESS.speedX ?? 1) } : spec.human, rand);
   const rest = spec.restOther && skill.hands.length === 1 ? RESTING : null;
   const camera = new SimCamera(stressCam(VIEW ? { ...spec.cam, ...VIEW } : spec.cam), { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
   const finishedAt = spec.plan.map(() => NaN);

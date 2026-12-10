@@ -45,6 +45,21 @@
   "fps": 20
  },
  {
+  "id": "dev-hand-signs-028",
+  "skill": "hand-signs",
+  "expert": "signs-a",
+  "step": 4,
+  "kind": "wave",
+  "error": "false pass",
+  "completed": true,
+  "score": 71.6,
+  "attempts": 0,
+  "handed": "left",
+  "mirror": true,
+  "aspect": 1.78,
+  "fps": 24
+ },
+ {
   "id": "dev-hand-signs-029",
   "skill": "hand-signs",
   "expert": "signs-b",
@@ -82,7 +97,7 @@
   "kind": "repeat-prev",
   "error": "false pass",
   "completed": true,
-  "score": 68.6,
+  "score": 77.3,
   "attempts": 0,
   "handed": "right",
   "mirror": false,
