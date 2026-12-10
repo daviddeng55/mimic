@@ -34,7 +34,7 @@ export interface ViewConfig {
   minGain: number;
 }
 
-export const DEFAULT_VIEW: ViewConfig = { maxAngle: 0.7, pairs: 40, sampleSec: 0.25, fitSec: 1, minPairs: 8, alpha: 0.4, prior: 0.1, keep: 0.6, minGain: 0.08 };
+export const DEFAULT_VIEW: ViewConfig = { maxAngle: 0.7, pairs: 40, sampleSec: 0.25, fitSec: 1, minPairs: 8, alpha: 0.4, prior: 0.1, keep: 0.6, minGain: 0.15 };
 
 const DEG = Math.PI / 180;
 
@@ -95,8 +95,9 @@ export class ViewEstimator {
   /** `raw`: the learner's uncorrected features; `expert`: the expert frame DTW matched them to. */
   observe(raw: Float32Array, expert: Float32Array | undefined, t: number): void {
     if (!expert || t - this.lastSample < this.cfg.sampleSec) return;
-    // only frames where the same hands are seen on both sides tell us about the view
-    if (raw[OFF_MASK] !== expert[OFF_MASK] || raw[OFF_MASK + 1] !== expert[OFF_MASK + 1]) return;
+    // only frames where the learner shows every hand the expert does tell us about the view (an
+    // extra resting hand is fine: the distance ignores hands only the learner shows)
+    if ((expert[OFF_MASK] && !raw[OFF_MASK]) || (expert[OFF_MASK + 1] && !raw[OFF_MASK + 1]) || (!expert[OFF_MASK] && !expert[OFF_MASK + 1])) return;
     this.lastSample = t;
     if (this.learner.length < this.cfg.pairs) {
       this.learner.push(Float32Array.from(raw));

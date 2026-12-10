@@ -5,18 +5,18 @@
  "wrong": 409,
  "tp": 790,
  "fn": 1,
- "tn": 401,
- "fp": 8,
- "accuracy": 0.9925,
- "balanced": 0.9895879376481752,
- "falsePass": 0.019559902200488997,
+ "tn": 400,
+ "fp": 9,
+ "accuracy": 0.9916666666666667,
+ "balanced": 0.9883654437606446,
+ "falsePass": 0.022004889975550123,
  "falseFail": 0.0012642225031605564,
  "repAccuracy": 1,
- "firstTry": 0.988621997471555,
- "latencyMedian": -0.1997217621576972,
+ "firstTry": 0.9936788874841972,
+ "latencyMedian": -0.19965556472622836,
  "latencyP90": 0,
- "meanRight": 91.73362831858404,
- "meanWrong": 57.13276283618583,
+ "meanRight": 91.91504424778768,
+ "meanWrong": 56.670660146699255,
  "byKind": {
   "right": {
    "n": 791,
@@ -32,7 +32,7 @@
   },
   "static": {
    "n": 70,
-   "correct": 70
+   "correct": 69
   },
   "flip-palm": {
    "n": 66,
@@ -74,7 +74,7 @@
   },
   "hand-signs": {
    "n": 400,
-   "correct": 391
+   "correct": 390
   },
   "wrap": {
    "n": 400,
@@ -88,7 +88,7 @@
   },
   "right-handed": {
    "n": 1010,
-   "correct": 1002
+   "correct": 1001
   },
   "calibrated": {
    "n": 600,
@@ -108,7 +108,7 @@
   },
   "profile: mixed": {
    "n": 485,
-   "correct": 482
+   "correct": 481
   },
   "expert: knot-b": {
    "n": 200,
@@ -116,15 +116,15 @@
   },
   "16:9 camera": {
    "n": 445,
-   "correct": 442
+   "correct": 441
   },
   "24 fps": {
    "n": 260,
-   "correct": 256
+   "correct": 255
   },
   "not calibrated": {
    "n": 600,
-   "correct": 598
+   "correct": 597
   },
   "4:3 camera": {
    "n": 500,
@@ -144,7 +144,7 @@
   },
   "expert: signs-a": {
    "n": 200,
-   "correct": 198
+   "correct": 197
   },
   "expert: signs-b": {
    "n": 200,

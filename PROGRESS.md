@@ -34,6 +34,7 @@ thing said.
 | 08:28 | 406e52d | loop 12: holding still judged against the measured jitter (2× jitter: recall 77 → 81 % dev, 73 → 80 % test; clean cameras unchanged) | 99.3 / 98.7 | 84.8 / 84.8 | 85.3 / 86.7 | 94.1 / 93.2 |
 | 09:05 | 08ef5f2 | loop 13: the coach learns the learner's pace and stretches its timers (1.5× slower learners: false alarms 32 → 20 dev, 29 → 19 test) | 99.3 / 98.5 | 84.8 / 84.8 | 84.5 / 86.2 | 94.0 / 92.7 |
 | 09:18 | 0224ed6 | loop 14: the settle wait also stretches with the learner's pace (false alarms at the eval's pace 9 / 6 → 5 / 4; 1.5× slower 20 / 19 → 15 / 13; dev recall −1.2) | 99.3 / 98.5 | 83.6 / 84.4 | 84.5 / 86.6 | 93.9 / 92.8 |
+| 09:59 | (this) | loop 15: the camera-angle estimator learns from one-hand skills (a resting hand blocked it); tilt 25°: grading 96.6 → 99.3 % dev, 95.8 → 98.5 % test, false alarms 15 / 18 → 8 / 10 | 99.2 / 98.7 | 84.6 / 86.1 | 83.7 / 86.0 | 94.3 / 92.6 |
 
 ## Log
 
