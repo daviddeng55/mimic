@@ -272,6 +272,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const pctEl = h('span', { class: 'co-pct' }, '%');
   const gauge = h('div', { class: 'co-gauge' }, h('i'), ...[0, 25, 50, 75, 100].map((x) => h('span', { style: `left:${x}%` }, String(x))));
   const stepScoreEl = h('span', { class: 'num' }, '—');
+  const stepScoreBox = h('div', { class: 'co-stepscore', title: 'What this step scores if it ends now: the whole attempt so far against the expert. Live match is this moment only.' }, h('div', { class: 'label' }, 'Step score so far'), stepScoreEl);
   const angleRow = h('div', { class: 'co-angle', hidden: true });
   const expertCanvas = h('canvas', { class: 'co-expert', role: 'img', 'aria-label': 'The target bend for the current step', hidden: true });
   const expertCap = h('span', { class: 'label' }, 'DETAIL A — ', h('b', {}, 'Expert, this step'));
@@ -328,7 +329,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           stepNo,
           stepLabel,
           stepMeter,
-          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, pctEl)), h('div', { class: 'co-stepscore', title: 'What this step scores if it ends now: the whole attempt so far against the expert. Live match is this moment only.' }, h('div', { class: 'label' }, 'Step score so far'), stepScoreEl)),
+          h('div', { class: 'co-live' }, h('div', {}, liveCaption, h('div', {}, liveNum, pctEl)), stepScoreBox),
           gauge,
           angleRow,
         ),
@@ -1425,6 +1426,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     setStyle(liveNum, 'color', done ? scoreColor(engine.total()) : scoreColor(live));
     setText(liveCaption, done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match');
     setStyle(gauge.firstElementChild as HTMLElement, 'left', `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0)).toFixed(1)}%`);
+    setHidden(stepScoreBox, done);
     setText(stepScoreEl, u && engine.state === 'active' && Number.isFinite(u.dtw?.fullCost ?? NaN) && u.progress > 0.5 ? `${fmtPct(u.stepScore)} %` : '—');
     if (liveCellIdx !== i || (liveCell && !liveCell.isConnected)) {
       liveCell = scoreBody.querySelector<HTMLElement>(`tr[data-i="${i}"] .live`);

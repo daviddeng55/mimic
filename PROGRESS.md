@@ -86,4 +86,8 @@ thing said.
 - Screenshot pass 3 (10 commits after pass 2): the most confusing thing left on the coach
   sheet was the second percentage, labelled "Step if ended now", next to "Live match". It is
   now "Step score so far", with a tooltip saying what each number means.
+- Screenshot pass 4 (10 commits after pass 3): after a rep, the score panel still showed "Step
+  score so far: —" under the rep total; it is now hidden once the rep is complete. Latency
+  re-profiled with the jitter meter in tracking: frame → feedback p50 27 ms, p95 28.5 ms;
+  main-thread result handling 0.2 ms; no long tasks.
 
