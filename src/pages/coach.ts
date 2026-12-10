@@ -7,7 +7,7 @@ import type { AngleSample } from '../core/angle';
 import type { Calibration } from '../core/calibration';
 import { renderRodScene, rodDemoAngle } from '../core/rodScene';
 import { drawBend, drawBendTarget } from '../ui/drawAngle';
-import { handPrior, measureBend, toGray, type BendMeasure } from '../vision/rodDetector';
+import { handPrior, measureBend, toGray } from '../vision/rodDetector';
 import type { CoachEvent, CoachUpdate } from '../core/coachEngine';
 import { calibrationFrames, learnerFixture, perturbFrames } from '../core/fixture';
 import { anchorOf, placeGhost, sharedSides, smoothAnchor, type Anchor } from '../core/ghost';
@@ -23,10 +23,15 @@ import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
 import { ExpertClip } from '../ui/expertClip';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
+import { setHidden, setStyle, setText, SizeCache } from '../ui/patch';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
 import { lanInfo, PhoneReceiver, phoneUrl } from '../net/phoneLink';
+import { LatencyMeter } from '../core/latency';
+import { HandSource } from '../vision/handSource';
+import type { DetectResult, WorkerBend } from '../vision/workerProtocol';
+import type { RawHand } from '../core/handAssign';
 import qrcode from 'qrcode-generator';
 
 type Mode = 'idle' | 'starting' | 'camera' | 'demo';
@@ -64,6 +69,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let phoneWatch = 0;
   let lastFrameWall = 0;
   let lastPhoneStatus = 0;
+  /** MediaPipe in a worker (preferred); `tracker` is the main-thread fallback */
+  let source: HandSource | null = null;
   let tracker: HandTracker | null = null;
   let vfcHandle = 0;
   let rafHandle = 0;
@@ -89,7 +96,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let repFrames: RepFrame[] = [];
   // object (rod) measurement
   const grayCanvas = document.createElement('canvas');
-  let lastBend: (BendMeasure & { norm: { vertex: [number, number]; endA: [number, number]; endB: [number, number] } }) | null = null;
+  let lastBend: { norm: { vertex: [number, number]; endA: [number, number]; endB: [number, number] } } | null = null;
   let rodDemo = false;
   let lastRecT = -Infinity;
   let repSaved = false;
@@ -98,7 +105,6 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let detMs = 0;
   let matchMs = 0;
   let lastFrameAt = 0;
-  let lastSideRender = 0;
   let warm = 0; // frames processed this session; the first few include MediaPipe warm-up
   // the expert's clip (DETAIL A) and Watch (on the stage); coaching time stops while watching
   let mediaUrl: string | null = null;
@@ -106,6 +112,49 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let watching = false;
   /** performance.now() when coaching time was paused, 0 while it runs */
   let pausedAt = 0;
+  /** frame-to-feedback: camera capture → overlay and HUD drawn in a rendering update */
+  const latency = new LatencyMeter(600);
+  const detLat = new LatencyMeter(600);
+  /** capture → detection start (frame delivery + queueing) */
+  const waitLat = new LatencyMeter(600);
+  /** main-thread time per camera frame (result handling + paint) */
+  const mainLat = new LatencyMeter(600);
+  /** main-thread time per paint (overlay + side panel) */
+  const paintLat = new LatencyMeter(600);
+  let lastCamT = -Infinity;
+  /** what the last worker result carried besides hands (profiling / tests) */
+  let lastExtras: { bend?: boolean; luma?: number } = {};
+  // dev-only profiling aid: synthetic hands when MediaPipe sees none (`#/coach?start=camera&bench=hands`)
+  let benchHands: ((t: number) => RawHand[]) | null = null;
+  if (import.meta.env.DEV && new URLSearchParams(location.hash.split('?')[1] ?? '').get('bench') === 'hands') {
+    const { learnerFixture } = await import('../core/fixture');
+    const fr = learnerFixture('good', 3, { scale: 1.45 }).frames.filter((f) => f.hands.length);
+    const dur = fr[fr.length - 1].t - fr[0].t;
+    benchHands = (t) => {
+      const k = fr[Math.min(fr.length - 1, Math.floor(((t % dur) / dur) * fr.length))];
+      return k.hands.map((x) => ({ side: x.side, score: 0.95, lm: x.lm.slice() }));
+    };
+  }
+  /** dev-only: `&delegate=cpu` forces MediaPipe's CPU delegate (a laptop without a usable GPU) */
+  const devQ = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const forceCpu = import.meta.env.DEV && devQ.get('delegate') === 'cpu';
+  /** dev-only: `&worker=0` keeps MediaPipe on the main thread (for comparison) */
+  const noWorker = import.meta.env.DEV && devQ.get('worker') === '0';
+  const devDelegates = (): ('GPU' | 'CPU')[] | undefined => (forceCpu ? ['CPU'] : undefined);
+  (window as unknown as { __mimicPerf?: () => unknown }).__mimicPerf = () => ({
+    mode,
+    path: source?.path ?? (tracker ? 'main' : null),
+    delegate: source?.delegate ?? tracker?.delegate,
+    fps,
+    latency: latency.stats(),
+    detect: detLat.stats(),
+    wait: waitLat.stats(),
+    main: mainLat.stats(),
+    paint: paintLat.stats(),
+    extras: lastExtras,
+    match: matchMs,
+    reset: () => [latency, detLat, waitLat, mainLat, paintLat].forEach((m) => m.reset()),
+  });
 
   // ---------------------------------------------------------------- elements
   const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
@@ -146,6 +195,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     startMsg,
   );
   const result = h('div', { class: 'co-result', hidden: true });
+  const sizes = new SizeCache();
   // Watch: the current step played large on the stage
   const stageClip = new ExpertClip({ grid: 24, skeleton: prefs.clipBones, speed: prefs.clipSpeed, label: 'The expert performing this step' });
   const watchCap = h('div', { class: 'co-watch-cap' });
@@ -271,6 +321,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   );
   video.classList.toggle('mirrored', prefs.mirror);
   sceneCanvas.classList.toggle('mirrored', prefs.mirror);
+  sizes.observe(overlay);
+  sizes.observe(expertCanvas);
 
   // ---------------------------------------------------------------- pack selection
   async function fillPacks(): Promise<void> {
@@ -391,9 +443,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       await video.play();
       aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 4 / 3;
       startMsg.textContent = 'Loading MediaPipe Hands…';
-      if (!tracker) {
-        const { HandTracker } = await import('../vision/handTracker');
-        tracker = await HandTracker.create();
+      if (!source && !tracker) {
+        try {
+          if (noWorker) throw new Error('worker disabled (dev)');
+          source = await HandSource.create({ delegates: devDelegates() });
+          if (disposed) {
+            source.close();
+            source = null;
+          }
+        } catch (e) {
+          console.warn('[mimic] hand tracking worker unavailable; running MediaPipe on the main thread.', e);
+          const { HandTracker } = await import('../vision/handTracker');
+          tracker = await HandTracker.create({ delegates: devDelegates() });
+        }
       }
       if (disposed || !stream) return stopAll();
       mode = 'camera';
@@ -414,7 +476,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         }, 1000);
       }
       beginSession();
-      scheduleCamera();
+      if (source) source.start(video, stream, onDetection);
+      else scheduleCamera();
     } catch (e) {
       const err = e as DOMException;
       const msg =
@@ -533,23 +596,75 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     else rafHandle = requestAnimationFrame(() => onCameraFrame());
   }
 
-  function onCameraFrame(): void {
+  function onCameraFrame(_now?: number, meta?: VideoFrameCallbackMetadata): void {
     if (mode !== 'camera' || !tracker) return;
     if (pausedAt) return scheduleCamera();
     if (video.currentTime !== lastVideoTime && video.readyState >= 2) {
       lastVideoTime = video.currentTime;
       lastFrameWall = performance.now();
       const now = performance.now();
-      const raw = tracker.detect(video, now);
+      const captured = meta?.captureTime ?? meta?.presentationTime ?? now;
+      let raw = tracker.detect(video, now);
       const det = performance.now() - now;
+      if (warm > 3) {
+        detLat.add(det);
+        waitLat.add(now - captured);
+      }
+      if (benchHands && !raw.length) raw = benchHands((now - clock0) / 1000);
       if (warm > 3) detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
-      const t = (now - clock0) / 1000;
+      const t = camTime(captured);
       if (calPanel && warm % 5 === 0) lastLuma = sampleLuma();
       const tr = tracking.process(raw, t, aspect);
       const sample = !calPanel && engine.isAngleStep ? measureFromVideo(tr.hands) : undefined;
-      process(tr, t, now, sample);
+      process(tr, t, now, sample, captured);
+      // requestVideoFrameCallback runs inside the rendering update: draw now, it shows this frame
+      flushPaint();
+      if (warm > 3) mainLat.add(performance.now() - now);
     }
     scheduleCamera();
+  }
+
+  /** Session time (s) of a camera frame, from its capture time; strictly increasing. */
+  function camTime(captured: number): number {
+    let t = (captured - clock0) / 1000;
+    if (t <= lastCamT) t = lastCamT + 1e-4;
+    lastCamT = t;
+    return t;
+  }
+
+  /** A detection result from the worker. */
+  function onDetection(r: DetectResult): void {
+    if (mode !== 'camera') return;
+    if (pausedAt) return; // Watch / countdown: coaching time is stopped
+    const now = performance.now();
+    lastFrameWall = now;
+    const det = r.detEnd - r.detStart;
+    if (warm > 3) {
+      detLat.add(det);
+      waitLat.add(r.detStart - r.captured);
+      detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
+    }
+    // the stream's own size (a phone turned sideways changes it mid-session)
+    if (r.width && r.height && Math.abs(r.width / r.height - aspect) > 0.01) aspect = r.width / r.height;
+    let raw = r.hands;
+    if (benchHands && !raw.length) raw = benchHands((now - clock0) / 1000);
+    const t = camTime(r.captured);
+    lastExtras = { bend: r.bend !== undefined, luma: r.luma };
+    if (calPanel && r.luma !== undefined) lastLuma = r.luma;
+    const tr = tracking.process(raw, t, aspect);
+    const sample = !calPanel && engine.isAngleStep ? (r.bend !== undefined ? fromWorkerBend(r.bend) : measureFromVideo(tr.hands)) : undefined;
+    process(tr, t, now, sample, r.captured);
+    source?.setExtras({ rod: !calPanel && engine.isAngleStep, luma: !!calPanel });
+    if (warm > 3) mainLat.add(performance.now() - now);
+  }
+
+  function fromWorkerBend(b: WorkerBend | null): AngleSample {
+    if (!b) {
+      lastBend = null;
+      return { value: null };
+    }
+    lastBend = { norm: { vertex: b.vertex, endA: b.endA, endB: b.endB } };
+    return { value: b.angle, confidence: b.confidence };
   }
 
   /** Runs the bend detector on a 320-px-wide grayscale copy of the camera frame. */
@@ -612,7 +727,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       demoCal = false;
       stopAll();
       empty.hidden = false;
-      hudL.textContent = 'IDLE';
+      renderSide(true);
     }
     engine.reset();
     resetRepState();
@@ -661,6 +776,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         const f = demoFrames[demoIdx++];
         process(tracking.process(f.hands, f.t, aspect), f.t, now);
       }
+      flushPaint();
       if (demoIdx < demoFrames.length) rafHandle = requestAnimationFrame(tick);
     };
     rafHandle = requestAnimationFrame(tick);
@@ -734,6 +850,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         // learner holds the final pose until the engine finishes or times out
         process(tracking.process(demoFrames[demoFrames.length - 1].hands, el, aspect), el, now);
       }
+      flushPaint();
       rafHandle = requestAnimationFrame(tick);
     };
     rafHandle = requestAnimationFrame(tick);
@@ -796,6 +913,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         const tr = tracking.process(hands, t, aspect);
         process(tr, t, now, measureImage({ w: 320, h: 240, data: sc.gray }, tr.hands));
       }
+      flushPaint();
       rafHandle = requestAnimationFrame(tick);
     };
     rafHandle = requestAnimationFrame(tick);
@@ -813,6 +931,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     detMs = 0;
     matchMs = 0;
     warm = 0;
+    lastCamT = -Infinity;
+    paintCapture = -Infinity;
     engine.reset();
     resetRepState();
   }
@@ -828,6 +948,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       phoneStream = null;
       qrPanel.hidden = true;
     }
+    source?.stop();
     if (vfcHandle && 'cancelVideoFrameCallback' in video) video.cancelVideoFrameCallback(vfcHandle);
     cancelAnimationFrame(rafHandle);
     vfcHandle = 0;
@@ -851,7 +972,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     stopAll();
     empty.hidden = false;
     result.hidden = true;
-    hudL.textContent = 'IDLE';
+    renderSide(true);
     hudR.textContent = '';
     drawStage();
   });
@@ -908,7 +1029,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   // ---------------------------------------------------------------- per frame
-  function process(tr: TrackResult, t: number, now: number, angle?: AngleSample): void {
+  function process(tr: TrackResult, t: number, now: number, angle?: AngleSample, captured?: number): void {
+    if (captured !== undefined && warm > 3) paintCapture = Math.max(paintCapture, captured);
     const hands = tr.hands;
     lastTrack = tr;
     if (lastFrameAt && ++warm > 3) {
@@ -919,8 +1041,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     if (calPanel) {
       calPanel.push(hands, t, aspect, mode === 'camera' ? lastLuma : undefined);
       lastHands = hands;
-      renderSide(false);
-      drawStage();
+      requestPaint(false);
       return;
     }
     conv.observe(hands);
@@ -942,8 +1063,44 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     lastUpdate = u;
     lastHands = hands;
     if (u.events.length) handleEvents(u.events);
-    renderSide(u.events.length > 0);
+    requestPaint(u.events.length > 0);
+  }
+
+  // ---------------------------------------------------------------- paint (once per display frame)
+  let paintRaf = 0;
+  let paintDirty = false;
+  let paintForce = false;
+  /** newest camera capture time whose feedback has not been painted yet (-Infinity = none) */
+  let paintCapture = -Infinity;
+
+  /** Coalesces any number of processed frames into one draw in the next rendering update. */
+  function requestPaint(force: boolean): void {
+    paintDirty = true;
+    paintForce ||= force;
+    if (!paintRaf) paintRaf = requestAnimationFrame(paint);
+  }
+
+  /** Paints now if anything is pending (called from inside a rendering update). */
+  function flushPaint(): void {
+    if (!paintDirty) return;
+    cancelAnimationFrame(paintRaf);
+    paint();
+  }
+
+  function paint(): void {
+    paintRaf = 0;
+    if (!paintDirty) return;
+    paintDirty = false;
+    const force = paintForce;
+    paintForce = false;
+    const p0 = performance.now();
     drawStage();
+    renderSide(force);
+    if (mode !== 'idle' && warm > 3) paintLat.add(performance.now() - p0);
+    if (paintCapture > -Infinity) {
+      latency.add(performance.now() - paintCapture);
+      paintCapture = -Infinity;
+    }
   }
 
   function handleEvents(events: CoachEvent[]): void {
@@ -978,49 +1135,76 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   }
 
   // ---------------------------------------------------------------- side panel
+  // side panel and HUD nodes that change every frame are built once and patched in place
+  const angVal = h('div', { class: 'co-angle-val num' }, '—');
+  const angTarget = h('div', { class: 'num' }, '—');
+  const angDelta = h('div', { class: 'num' }, '—');
+  const angHold = h('div', { class: 'num' }, '—');
+  angleRow.append(
+    h('div', {}, h('div', { class: 'label' }, 'Bend'), angVal),
+    h('div', {}, h('div', { class: 'label' }, 'Target'), angTarget),
+    h('div', {}, h('div', { class: 'label' }, 'Δ'), angDelta),
+    h('div', {}, h('div', { class: 'label' }, 'Hold'), angHold),
+  );
+  const hudOn = h('span', { class: 'on' }, '');
+  const hudMode = document.createTextNode('IDLE');
+  const hudStats = document.createTextNode('');
+  hudL.replaceChildren(hudOn, hudMode, hudStats);
+  let liveCell: HTMLElement | null = null;
+  let liveCellIdx = -1;
+  let lastHudStats = 0;
+
+  /** Updates the side panel and HUD. Writes only what changed; HUD timings refresh at 4 Hz. */
   function renderSide(force: boolean): void {
     const now = performance.now();
-    if (!force && now - lastSideRender < 90) return;
-    lastSideRender = now;
     const pack = P();
     const n = engine.stepCount;
     const done = engine.state === 'done';
     const i = Math.min(engine.step, n - 1);
-    stepNo.textContent = done ? `REP COMPLETE · ${n} / ${n}` : `STEP ${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`;
-    stepLabel.textContent = done ? 'Well done — see the scores below.' : pack.steps[i].label;
+    setText(stepNo, done ? `REP COMPLETE · ${n} / ${n}` : `STEP ${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`);
+    setText(stepLabel, done ? 'Well done — see the scores below.' : pack.steps[i].label);
     const u = lastUpdate;
     const prog = done ? 1 : u && engine.state === 'active' ? u.progress : 0;
-    (stepMeter.firstElementChild as HTMLElement).style.width = `${prog * 100}%`;
+    setStyle(stepMeter.firstElementChild as HTMLElement, 'width', `${(prog * 100).toFixed(1)}%`);
     const live = u && engine.state === 'active' ? u.live : NaN;
-    liveNum.textContent = engine.state === 'waiting' ? '—' : done ? fmtPct(engine.total()) : fmtPct(live);
-    pctEl.hidden = liveNum.textContent === '—';
-    liveNum.style.color = done ? scoreColor(engine.total()) : scoreColor(live);
-    liveCaption.textContent = done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match';
-    (gauge.firstElementChild as HTMLElement).style.left = `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0))}%`;
-    stepScoreEl.textContent = u && engine.state === 'active' && Number.isFinite(u.dtw?.fullCost ?? NaN) && u.progress > 0.5 ? `${fmtPct(u.stepScore)} %` : '—';
-    const cur = scoreBody.querySelector<HTMLElement>(`tr[data-i="${i}"] .live`);
-    if (cur && !done && engine.state === 'active') {
-      cur.textContent = fmtPct(live);
-      cur.style.color = scoreColor(live);
+    const liveText = engine.state === 'waiting' ? '—' : done ? fmtPct(engine.total()) : fmtPct(live);
+    setText(liveNum, liveText);
+    setHidden(pctEl, liveText === '—');
+    setStyle(liveNum, 'color', done ? scoreColor(engine.total()) : scoreColor(live));
+    setText(liveCaption, done ? 'Rep total' : engine.state === 'waiting' ? 'Waiting for hands' : 'Live match');
+    setStyle(gauge.firstElementChild as HTMLElement, 'left', `${Math.max(0, Math.min(100, done ? engine.total() : Number.isFinite(live) ? live : 0)).toFixed(1)}%`);
+    setText(stepScoreEl, u && engine.state === 'active' && Number.isFinite(u.dtw?.fullCost ?? NaN) && u.progress > 0.5 ? `${fmtPct(u.stepScore)} %` : '—');
+    if (liveCellIdx !== i || (liveCell && !liveCell.isConnected)) {
+      liveCell = scoreBody.querySelector<HTMLElement>(`tr[data-i="${i}"] .live`);
+      liveCellIdx = i;
+    }
+    if (liveCell && !done && engine.state === 'active') {
+      setText(liveCell, fmtPct(live));
+      setStyle(liveCell, 'color', scoreColor(live));
     }
     const ang = u?.angle;
-    angleRow.hidden = !engine.isAngleStep || done;
+    setHidden(angleRow, !engine.isAngleStep || done);
     if (!angleRow.hidden) {
       const chk = pack.steps[i].angle!;
       const val = ang && Number.isFinite(ang.value) ? ang.value : NaN;
       const delta = val - chk.target;
-      angleRow.replaceChildren(
-        h('div', {}, h('div', { class: 'label' }, 'Bend'), h('div', { class: 'co-angle-val num', style: `color:${Number.isFinite(val) ? (ang!.within ? 'var(--good)' : 'var(--attn)') : 'var(--ink-4)'}` }, Number.isFinite(val) ? `${val.toFixed(1)}°` : '—')),
-        h('div', {}, h('div', { class: 'label' }, 'Target'), h('div', { class: 'num' }, `${chk.target}° ±${chk.tol}`)),
-        h('div', {}, h('div', { class: 'label' }, 'Δ'), h('div', { class: 'num' }, Number.isFinite(delta) ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}°` : '—')),
-        h('div', {}, h('div', { class: 'label' }, 'Hold'), h('div', { class: 'num' }, `${((ang?.hold ?? 0) * chk.holdSec).toFixed(1)} / ${chk.holdSec.toFixed(1)} s`)),
-      );
+      setText(angVal, Number.isFinite(val) ? `${val.toFixed(1)}°` : '—');
+      setStyle(angVal, 'color', Number.isFinite(val) ? (ang!.within ? 'var(--good)' : 'var(--attn)') : 'var(--ink-4)');
+      setText(angTarget, `${chk.target}° ±${chk.tol}`);
+      setText(angDelta, Number.isFinite(delta) ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}°` : '—');
+      setText(angHold, `${((ang?.hold ?? 0) * chk.holdSec).toFixed(1)} / ${chk.holdSec.toFixed(1)} s`);
     }
-    totalEl.textContent = engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—';
-    const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
-    hudL.innerHTML = `${mode === 'camera' ? `<span class="on">● ${phoneStream ? 'PHONE' : 'CAM'}</span>${calPanel ? ' CALIBRATION' : ''}` : mode === 'demo' ? `<span class="on">● DEMO</span> ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE'} · ${fps.toFixed(1)} FPS${det} · MATCH ${matchMs.toFixed(2)} MS`;
+    setText(totalEl, engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—');
+    setText(hudOn, mode === 'camera' ? `● ${phoneStream ? 'PHONE' : 'CAM'}` : mode === 'demo' ? '● DEMO' : '');
+    setText(hudMode, mode === 'camera' ? (calPanel ? ' CALIBRATION' : '') : mode === 'demo' ? ` ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE');
+    if (force || now - lastHudStats >= 250) {
+      lastHudStats = now;
+      const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
+      const lat = mode === 'camera' && latency.count ? ` · LAT ${latency.stats().p50.toFixed(0)} MS` : '';
+      setText(hudStats, ` · ${fps.toFixed(1)} FPS${det}${lat} · MATCH ${matchMs.toFixed(2)} MS`);
+    }
     const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
-    hudR.textContent = `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`;
+    setText(hudR, `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`);
     sendPhoneStatus();
   }
 
@@ -1085,7 +1269,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       // keep the whole stage on screen: width limited by the viewport height
       stage.style.width = `min(100%, calc((100vh - 300px) * ${aspect.toFixed(4)}))`;
     }
-    const v = fitCanvas(overlay, aspect, prefs.mirror);
+    const v = fitCanvas(overlay, aspect, prefs.mirror, sizes.get(overlay));
     const ctx = overlay.getContext('2d')!;
     ctx.clearRect(0, 0, v.w, v.h);
     const paper = mode !== 'camera' && !rodDemo;
@@ -1218,7 +1402,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const key = `${pack.id}:${i}:${prefs.mirror}:${expertCanvas.clientWidth}`;
     if (key === insetKey) return;
     insetKey = key;
-    const v = fitCanvas(expertCanvas, packAspect(pack), prefs.mirror);
+    const v = fitCanvas(expertCanvas, packAspect(pack), prefs.mirror, sizes.get(expertCanvas));
     const ctx = expertCanvas.getContext('2d')!;
     ctx.drawImage(
       cachedLayer('inset', v.w, v.h, (c) => {
@@ -1344,10 +1528,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     tracker?.close();
     tracker = null;
+    source?.close();
+    source = null;
+    cancelAnimationFrame(paintRaf);
+    sizes.disconnect();
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('mimic:active-pack', onActive);
     window.removeEventListener('mimic:learner', onLearner);
+    delete (window as unknown as { __mimicPerf?: unknown }).__mimicPerf;
   };
 }
 

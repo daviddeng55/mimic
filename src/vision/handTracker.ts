@@ -13,7 +13,7 @@ const CDN_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmark
 
 export type Delegate = 'GPU' | 'CPU';
 
-async function modelUrl(): Promise<string> {
+export async function modelUrl(): Promise<string> {
   try {
     const r = await fetch(LOCAL_MODEL, { method: 'HEAD' });
     if (r.ok && (r.headers.get('content-type') ?? '').indexOf('html') < 0) return LOCAL_MODEL;
@@ -31,12 +31,12 @@ export class HandTracker {
     readonly delegate: Delegate,
   ) {}
 
-  static async create(opts: { numHands?: number; minConfidence?: number } = {}): Promise<HandTracker> {
+  static async create(opts: { numHands?: number; minConfidence?: number; delegates?: readonly Delegate[] } = {}): Promise<HandTracker> {
     const fileset = await FilesetResolver.forVisionTasks(`${BASE}mediapipe/wasm`);
     const modelAssetPath = await modelUrl();
     const conf = opts.minConfidence ?? 0.5;
     let lastErr: unknown;
-    for (const delegate of ['GPU', 'CPU'] as const) {
+    for (const delegate of opts.delegates ?? (['GPU', 'CPU'] as const)) {
       try {
         const lm = await HandLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath, delegate },

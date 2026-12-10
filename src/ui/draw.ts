@@ -300,12 +300,13 @@ export function interWristPU(a: HandObs, b: HandObs, aspect: number): number {
   return Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) / s;
 }
 
-/** Sizes a canvas to its CSS box × devicePixelRatio; returns the View. */
-export function fitCanvas(c: HTMLCanvasElement, aspect: number, mirror: boolean): View {
+/** Sizes a canvas to its CSS box × devicePixelRatio; returns the View. Pass `size` to skip reading layout. */
+export function fitCanvas(c: HTMLCanvasElement, aspect: number, mirror: boolean, size?: { w: number; h: number }): View {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const cssW = c.clientWidth || 640;
+  // `size` (from a ResizeObserver) avoids a layout read on every frame
+  const cssW = (size ? size.w : c.clientWidth) || 640;
   // use the laid-out height when there is one so drawing is never stretched
-  const cssH = c.clientHeight || cssW / aspect;
+  const cssH = (size ? size.h : c.clientHeight) || cssW / aspect;
   const w = Math.round(cssW * dpr);
   const h = Math.round(cssH * dpr);
   if (c.width !== w || c.height !== h) {

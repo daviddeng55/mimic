@@ -17,6 +17,28 @@ function wristDist(a: number[], b: number[]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
+/**
+ * Largest 2-D distance between corresponding landmarks of two detections, in units of the
+ * first one's wrist → middle-MCP length. ≈ 0.1 for MediaPipe reporting one hand twice; ≫ 0.3 for
+ * two real hands, even clasped together (one's thumb lies on the other's pinky side).
+ */
+export function overlap(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let worst = 0;
+  for (let i = 0; i < 21; i++) worst = Math.max(worst, Math.hypot(a[i * 3] - b[i * 3], a[i * 3 + 1] - b[i * 3 + 1]));
+  const len = Math.hypot(a[27] - a[0], a[28] - a[1]);
+  return worst / Math.max(1e-6, len);
+}
+
+/** Below this `overlap`, two detections are the same hand. */
+export const DUPLICATE_OVERLAP = 0.3;
+
+/** Drops detections that duplicate a more confident one (MediaPipe sometimes reports a hand twice). */
+export function dedupe<T extends { score: number; lm: number[] }>(raw: readonly T[]): T[] {
+  const out: T[] = [];
+  for (const h of [...raw].sort((a, b) => b.score - a.score)) if (!out.some((o) => overlap(o.lm, h.lm) < DUPLICATE_OVERLAP)) out.push(h);
+  return out;
+}
+
 export class HandSideStabilizer {
   private prev: Partial<Record<Side, number[]>> = {};
   private prevAge: Record<Side, number> = { Left: 0, Right: 0 };
@@ -39,7 +61,7 @@ export class HandSideStabilizer {
   }
 
   assign(raw: readonly RawHand[]): HandObs[] {
-    const hands = [...raw].sort((a, b) => b.score - a.score).slice(0, 2);
+    const hands = dedupe(raw).slice(0, 2);
     let out: HandObs[];
     const pL = this.prev.Left;
     const pR = this.prev.Right;
