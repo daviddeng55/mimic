@@ -168,6 +168,9 @@ export interface DiagMetrics {
   perKind: Record<string, PR>;
   /** behaviour → first diagnosis → count */
   confusion: Record<string, Record<string, number>>;
+  /** seconds from the start of a wrong step to the first mistake named (correctly), median and p90 */
+  tipMedian: number;
+  tipP90: number;
 }
 
 export function diagMetrics(res: readonly AttemptOutcome[]): DiagMetrics {
@@ -181,6 +184,7 @@ export function diagMetrics(res: readonly AttemptOutcome[]): DiagMetrics {
   let right = 0;
   let coach = 0;
   let steps = 0;
+  const times: number[] = [];
   for (const a of res)
     for (const s of a.steps) {
       steps++;
@@ -201,6 +205,7 @@ export function diagMetrics(res: readonly AttemptOutcome[]): DiagMetrics {
       if (d === exp) {
         ok++;
         get(exp).tp++;
+        if (s.diagCosts?.['@t'] !== undefined) times.push(s.diagCosts['@t']);
         if (!s.pass) coach++;
       } else {
         get(exp).fn++;
@@ -222,6 +227,8 @@ export function diagMetrics(res: readonly AttemptOutcome[]): DiagMetrics {
     coachAccuracy: coach / Math.max(1, steps),
     perKind: per,
     confusion,
+    tipMedian: quantile(times, 0.5),
+    tipP90: quantile(times, 0.9),
   };
 }
 
@@ -310,9 +317,11 @@ export function renderResults(splits: { name: string; res: AttemptOutcome[] }[],
   lines.push('');
   lines.push('The first mistake the coach names during a step (spoken, with an arrow on the ghost), against the behaviour the learner was given. A right step should get no mistake named (a posture tip, *refine*, is not a mistake). **Coach accuracy** counts a step as handled when it was graded right *and* (wrong steps) the right mistake was named first or (right steps) no mistake was named.');
   lines.push('');
-  lines.push('| split | wrong steps | **mistake named right (recall)** | precision | false alarms on right steps | **coach accuracy** |');
-  lines.push('|---|---:|---:|---:|---:|---:|');
-  for (const { name, d } of ds) lines.push(`| ${name} | ${d.wrong} | **${pct(d.recall)}** (${d.correct}) | ${pct(d.precision)} | ${pct(d.falseAlarmRate)} (${d.falseAlarms}) | **${pct(ds.find((x) => x.name === name)!.d.coachAccuracy)}** |`);
+  lines.push('| split | wrong steps | **mistake named right (recall)** | precision | false alarms on right steps | **coach accuracy** | time to tip (median / p90) |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|');
+  for (const { name, d } of ds) lines.push(`| ${name} | ${d.wrong} | **${pct(d.recall)}** (${d.correct}) | ${pct(d.precision)} | ${pct(d.falseAlarmRate)} (${d.falseAlarms}) | **${pct(ds.find((x) => x.name === name)!.d.coachAccuracy)}** | ${d.tipMedian.toFixed(1)} s / ${d.tipP90.toFixed(1)} s |`);
+  lines.push('');
+  lines.push('*Time to tip*: seconds from the start of a wrong step to the coach naming the mistake (steps where it was named right).');
   lines.push('');
   lines.push(`| mistake (behaviour) | ${ds.map(({ name }) => `${name} precision | ${name} recall`).join(' | ')} |`);
   lines.push(`|---|${ds.map(() => '---:|---:').join('|')}|`);
