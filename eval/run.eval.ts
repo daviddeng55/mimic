@@ -67,7 +67,7 @@ it.skipIf(!!process.env.EVAL_TRACE || !!process.env.EVAL_ANALYZE)('grading eval'
       `[${split}] ${m.attempts} reps, ${m.steps} steps (${m.right} right / ${m.wrong} wrong) in ${secs}s → accuracy ${(m.accuracy * 100).toFixed(1)} % · balanced ${(m.balanced * 100).toFixed(1)} % · false pass ${(m.falsePass * 100).toFixed(1)} % (${m.fp}) · false fail ${(m.falseFail * 100).toFixed(1)} % (${m.fn}) · reps ${(m.repAccuracy * 100).toFixed(1)} % · first try ${(m.firstTry * 100).toFixed(1)} % · aborted ${m.aborted}`,
     );
     const d = diagMetrics(res);
-    console.log(`   diagnosis: recall ${(d.recall * 100).toFixed(1)} % (${d.correct}/${d.wrong}) · precision ${(d.precision * 100).toFixed(1)} % · false alarms ${d.falseAlarms} · coach accuracy ${(d.coachAccuracy * 100).toFixed(1)} % · time to tip ${d.tipMedian.toFixed(1)} s (p90 ${d.tipP90.toFixed(1)} s)`);
+    console.log(`   diagnosis: recall ${(d.recall * 100).toFixed(1)} % (${d.correct}/${d.wrong}) · precision ${(d.precision * 100).toFixed(1)} % · false alarms ${d.falseAlarms} · coach accuracy ${(d.coachAccuracy * 100).toFixed(1)} % · time to tip ${d.tipMedian.toFixed(1)} s (p90 ${d.tipP90.toFixed(1)} s) · right steps that heard a tip ${d.nagged}`);
     for (const [beh, kind] of Object.entries(EXPECTED)) {
       const c = d.perKind[kind];
       if (c) console.log(`     ${kind.padEnd(14)} P ${(c.precision * 100).toFixed(0).padStart(3)} %  R ${(c.recall * 100).toFixed(0).padStart(3)} %   ${JSON.stringify(d.confusion[beh] ?? {})}`);

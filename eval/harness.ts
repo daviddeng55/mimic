@@ -59,6 +59,8 @@ export interface StepOutcome {
   diag: string | null;
   /** every mistake tip spoken during the step, in order */
   diags: string[];
+  /** every tip spoken during the step (named mistakes and generic "match the ghost" tips) */
+  tips: number;
   /** template costs behind the first diagnosis */
   diagCosts?: Record<string, number>;
 }
@@ -135,6 +137,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const finishedAt = spec.plan.map(() => NaN);
   const liveAt = spec.plan.map(() => NaN);
   const diags: string[][] = spec.plan.map(() => []);
+  const tipN = spec.plan.map(() => 0);
   const diagCosts: (Record<string, number> | undefined)[] = spec.plan.map(() => undefined);
   const cap = 30 + spec.plan.length * 45;
   let t = 0;
@@ -144,6 +147,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
     prev = t;
     const tr = tracking.process(camera.capture(pose, t), t, spec.cam.aspect);
     const u = coach.push({ t, hands: tr.hands }, spec.cam.aspect);
+    for (const ev of u.events) if (ev.type === 'tip' && ev.step < tipN.length) tipN[ev.step]++;
     for (const ev of u.events)
       if (ev.type === 'tip' && ev.tip.mistake) {
         if (!diags[ev.step]?.length) diagCosts[ev.step] = ev.tip.costs;
@@ -183,6 +187,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
       liveAtEnd: liveAt[k],
       diag: diags[k][0] ?? null,
       diags: diags[k],
+      tips: tipN[k],
       diagCosts: diagCosts[k],
     };
   });
