@@ -779,6 +779,18 @@ table.spec {
   color: var(--attn);
 }
 
+.legend .cut {
+  color: var(--bad);
+}
+
+.legend .cut i {
+  width: 6px;
+  height: 12px;
+  border-top: 0;
+  border-left: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -914,6 +926,28 @@ table.spec {
   flex: none;
   min-width: 52px;
   text-align: right;
+}
+
+.ex-form .num.ex-count {
+  min-width: 28px;
+  text-align: center;
+  font: 500 16px var(--mono);
+  color: var(--ink);
+}
+
+.ex-modehelp {
+  font-size: 12px;
+  margin-top: 10px;
+  max-width: 46ch;
+}
+
+.ex-hint {
+  margin: 0 0 12px;
+}
+
+.ex-save .check {
+  align-self: end;
+  padding-bottom: 6px;
 }
 
 /* ------------------------------------------------------------ coach */
@@ -1113,6 +1147,98 @@ table.spec {
   display: block;
   width: 100%;
   border: 1px solid var(--line-2);
+}
+
+/* the expert's clip: their video (or skeleton on graph paper) with the landmarks on top */
+.clip {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line-2);
+}
+
+.clip-video,
+.clip-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.clip-video.mirrored {
+  transform: scaleX(-1);
+}
+
+.clip-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(95, 208, 255, 0.16);
+}
+
+.clip-progress i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--expert);
+}
+
+.home-video {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.co-clipctl {
+  margin-top: 8px;
+  gap: 10px;
+}
+
+.co-clipctl .check {
+  font-size: 12px;
+}
+
+.co-watch {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.co-watch .clip {
+  border: 0;
+}
+
+.co-watch-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 10px 14px;
+  background: linear-gradient(to top, rgba(7, 26, 46, 0.92), rgba(7, 26, 46, 0));
+  color: var(--ink);
+}
+
+.co-watch-cap .label:first-child {
+  color: var(--expert);
+}
+
+.co-watch-cap .label:last-child {
+  margin-left: auto;
+}
+
+.co-watch-title {
+  font: 500 17px var(--cond);
+  letter-spacing: 0.02em;
 }
 
 .co-scores td {

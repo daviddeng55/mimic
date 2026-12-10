@@ -18,9 +18,10 @@ import { hasAngleSteps, mirrorFrames, packAspect, stepDuration } from '../core/s
 import { HandTracking, type TrackResult } from '../core/tracking';
 import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive } from '../packs';
-import { ConsentError, currentLearner, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
+import { ConsentError, currentLearner, getMedia, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
 import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
+import { ExpertClip } from '../ui/expertClip';
 import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
@@ -99,6 +100,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let lastFrameAt = 0;
   let lastSideRender = 0;
   let warm = 0; // frames processed this session; the first few include MediaPipe warm-up
+  // the expert's clip (DETAIL A) and Watch (on the stage); coaching time stops while watching
+  let mediaUrl: string | null = null;
+  let mediaKey = '';
+  let watching = false;
+  /** performance.now() when coaching time was paused, 0 while it runs */
+  let pausedAt = 0;
 
   // ---------------------------------------------------------------- elements
   const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
@@ -139,7 +146,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     startMsg,
   );
   const result = h('div', { class: 'co-result', hidden: true });
-  const stage = h('div', { class: 'stage co-stage' }, video, sceneCanvas, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, qrPanel, result);
+  // Watch: the current step played large on the stage
+  const stageClip = new ExpertClip({ grid: 24, skeleton: prefs.clipBones, speed: prefs.clipSpeed, label: 'The expert performing this step' });
+  const watchCap = h('div', { class: 'co-watch-cap' });
+  const watchLayer = h('div', { class: 'co-watch', hidden: true, title: 'Click to return to coaching' }, stageClip.el, watchCap);
+  const stage = h('div', { class: 'stage co-stage' }, video, sceneCanvas, overlay, h('div', { class: 'stage-hud' }, hudL, hudR), empty, qrPanel, result, watchLayer);
 
   const tipText = h('span', { class: 'co-tip-text' }, 'Tips appear here when you drift from the expert.');
   const tipBar = h('div', { class: 'co-tip', 'aria-live': 'polite' }, h('span', { class: 'label' }, 'NOTE ▸'), tipText);
@@ -187,8 +198,24 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   const gauge = h('div', { class: 'co-gauge' }, h('i'), ...[0, 25, 50, 75, 100].map((x) => h('span', { style: `left:${x}%` }, String(x))));
   const stepScoreEl = h('span', { class: 'num' }, '—');
   const angleRow = h('div', { class: 'co-angle', hidden: true });
-  const expertCanvas = h('canvas', { class: 'co-expert', role: 'img', 'aria-label': 'Looping animation of the expert performing the current step' });
+  const expertCanvas = h('canvas', { class: 'co-expert', role: 'img', 'aria-label': 'The target bend for the current step', hidden: true });
   const expertCap = h('span', { class: 'label' }, 'DETAIL A — ', h('b', {}, 'Expert, this step'));
+  const clip = new ExpertClip({ grid: 16, skeleton: prefs.clipBones, speed: prefs.clipSpeed, label: 'The expert performing the current step, looped' });
+  clip.el.classList.add('co-clip');
+  const clipSrc = h('span', { class: 'label' }, '');
+  const speedSeg = segButtons(['1×', '½×'], prefs.clipSpeed === 0.5 ? '½×' : '1×', (v) => {
+    prefs = setPrefs({ clipSpeed: v === '½×' ? 0.5 : 1 });
+    clip.setSpeed(prefs.clipSpeed);
+    stageClip.setSpeed(prefs.clipSpeed);
+  });
+  speedSeg.el.setAttribute('aria-label', 'Clip speed');
+  const bonesToggle = check('Bones', prefs.clipBones, (v) => {
+    prefs = setPrefs({ clipBones: v });
+    clip.setSkeleton(v);
+    stageClip.setSkeleton(v);
+  });
+  const watchBtn = h('button', { class: 'btn small', title: 'Play this step large on the stage; coaching waits (W)' }, 'Watch ', h('span', { class: 'k' }, 'W'));
+  const clipControls = h('div', { class: 'row co-clipctl' }, speedSeg.el, bonesToggle, h('span', { style: 'flex:1' }), watchBtn);
   const scoreBody = h('tbody');
   const totalEl = h('span', { class: 'num co-total' }, '—');
   const repStatus = h('div', { class: 'mono dim', style: 'font-size:11px' }, '');
@@ -230,7 +257,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           gauge,
           angleRow,
         ),
-        h('section', { class: 'frame' }, h('div', { class: 'frame-head' }, expertCap, h('span', { class: 'label' }, 'loop')), expertCanvas),
+        h('section', { class: 'frame' }, h('div', { class: 'frame-head' }, expertCap, clipSrc), clip.el, expertCanvas, clipControls),
         h(
           'section',
           { class: 'frame' },
@@ -251,6 +278,27 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     packSelect.replaceChildren(...packs.map((p) => h('option', { value: p.id, selected: p.id === base.id }, `${p.name} · ${p.steps.length} steps`)));
   }
   packSelect.addEventListener('change', () => chooseActive(packSelect.value));
+
+  /** Loads the tutorial video kept with the pack (if any) into both clips. */
+  async function loadMedia(): Promise<void> {
+    const id = base.source.mediaId;
+    const key = `${base.id}:${id ?? ''}`;
+    if (key === mediaKey) return;
+    mediaKey = key;
+    let url: string | null = null;
+    let missing = false;
+    if (id) {
+      const m = await getMedia(id).catch(() => undefined);
+      if (mediaKey !== key || disposed) return; // the pack changed meanwhile
+      if (m) url = URL.createObjectURL(m.blob);
+      else missing = true;
+    }
+    if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+    mediaUrl = url;
+    clip.setSource(base, url);
+    stageClip.setSource(base, url);
+    clipSrc.textContent = url ? 'video · loop' : missing ? 'skeleton · video not on this device' : 'skeleton · loop';
+  }
 
   // ---------------------------------------------------------------- learner
   const NEW = '__new__';
@@ -289,9 +337,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const next = await activePack();
     if (next.id === base.id) return;
     await endRep();
+    if (watching) stopWatch();
     base = next;
     newEngine();
     await fillPacks();
+    await loadMedia();
     if (mode === 'demo') startDemo();
   };
   window.addEventListener('mimic:active-pack', onActive);
@@ -485,6 +535,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   function onCameraFrame(): void {
     if (mode !== 'camera' || !tracker) return;
+    if (pausedAt) return scheduleCamera();
     if (video.currentTime !== lastVideoTime && video.readyState >= 2) {
       lastVideoTime = video.currentTime;
       lastFrameWall = performance.now();
@@ -665,6 +716,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     demoStart = performance.now();
     const tick = () => {
       if (mode !== 'demo') return;
+      if (pausedAt) {
+        rafHandle = requestAnimationFrame(tick);
+        return;
+      }
       const now = performance.now();
       const el = (now - demoStart) / 1000;
       let pushed = false;
@@ -704,6 +759,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     let lastT = -1;
     const tick = () => {
       if (mode !== 'demo' || !rodDemo) return;
+      if (pausedAt) {
+        rafHandle = requestAnimationFrame(tick);
+        return;
+      }
       const now = performance.now();
       const t = (now - demoStart) / 1000;
       if (t - lastT >= 1 / 30) {
@@ -745,6 +804,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // ---------------------------------------------------------------- session
   function beginSession(): void {
     clock0 = performance.now();
+    pausedAt = watching ? performance.now() : 0;
     tracking.reset();
     lastTrack = null;
     anchor = null;
@@ -759,6 +819,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   /** Stops every source. `keepPhone` keeps the WebRTC link (used when its stream takes over). */
   function stopAll(keepPhone = false): void {
+    if (watching) stopWatch(false);
     clearInterval(phoneWatch);
     phoneWatch = 0;
     if (!keepPhone) {
@@ -797,11 +858,13 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   restartBtn.addEventListener('click', () => void restart());
   skipBtn.addEventListener('click', () => {
     if (mode === 'idle') return;
+    if (watching) stopWatch();
     handleEvents(engine.skip());
     renderScores();
   });
 
   async function restart(): Promise<void> {
+    if (watching) stopWatch();
     await endRep();
     engine.reset();
     resetRepState();
@@ -1114,21 +1177,48 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     drawDimension(ctx, v, l, r, `${side < 0 ? 'EXP ' : ''}Δ ${pu.toFixed(1)} PU`, color, 30 * side);
   }
 
-  // expert loop inset (its own clock)
+  // ---------------------------------------------------------------- the expert: DETAIL A and Watch
   let insetRaf = 0;
   let insetKey = '';
-  const insetStart = performance.now();
+  let clipRunning = false;
+
+  /**
+   * The clip is shown the way the ghost is: mirrored with the view (a first-person video already
+   * has the learner's own left and right), and mirror-imaged again for a left-handed learner.
+   */
+  function clipFlip(): boolean {
+    const facing = base.source.view !== 'pov';
+    return (facing === prefs.mirror) !== (engine.handed === 'left');
+  }
+
+  /** Keeps DETAIL A on the current step: the looping clip, or the target of an angle step. */
   function drawInset(): void {
     insetRaf = requestAnimationFrame(drawInset);
     const pack = P();
-    const i0 = Math.min(engine.step, pack.steps.length - 1);
-    const s0 = pack.steps[i0];
-    const k0 = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (s0.end - s0.start + Math.round(pack.fps * 0.6));
-    const key = `${pack.id}:${engine.handed}:${i0}:${k0}:${prefs.mirror}:${expertCanvas.clientWidth}`;
-    if (key === insetKey) return; // content only changes at the pack's frame rate
+    const i = Math.min(engine.step, pack.steps.length - 1);
+    const s = pack.steps[i];
+    const angleStep = !!s?.angle;
+    clip.el.hidden = angleStep;
+    clipControls.hidden = angleStep;
+    expertCanvas.hidden = !angleStep;
+    if (!angleStep) {
+      clip.setStep(i);
+      clip.setFlip(clipFlip());
+      if (!clipRunning && !watching) {
+        clip.loop();
+        clipRunning = true;
+      }
+      expertCap.lastElementChild!.textContent = `Expert, step ${i + 1}`;
+      return;
+    }
+    if (clipRunning) {
+      clip.stop();
+      clipRunning = false;
+    }
+    const key = `${pack.id}:${i}:${prefs.mirror}:${expertCanvas.clientWidth}`;
+    if (key === insetKey) return;
     insetKey = key;
-    const a = packAspect(pack);
-    const v = fitCanvas(expertCanvas, a, prefs.mirror);
+    const v = fitCanvas(expertCanvas, packAspect(pack), prefs.mirror);
     const ctx = expertCanvas.getContext('2d')!;
     ctx.drawImage(
       cachedLayer('inset', v.w, v.h, (c) => {
@@ -1139,34 +1229,68 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       0,
       0,
     );
+    drawBendTarget(ctx, v, s.angle!.target, s.angle!.tol, s.angle!.holdSec);
+    expertCap.lastElementChild!.textContent = `Target, step ${i + 1}`;
+  }
+
+  /** Stops coaching time (Watch; the guided countdown): frames are ignored meanwhile. */
+  function pauseCoaching(): void {
+    if (!pausedAt) pausedAt = performance.now();
+  }
+
+  function resumeCoaching(): void {
+    if (!pausedAt) return;
+    const d = performance.now() - pausedAt;
+    pausedAt = 0;
+    clock0 += d; // the camera clock: the engine sees no gap
+    demoStart += d; // the demo learner waited too
+  }
+
+  /** Plays the current step once, large on the stage, while coaching waits. */
+  function watch(): void {
+    if (watching) return stopWatch();
+    if (calPanel) return;
+    const pack = P();
     const i = Math.min(engine.step, pack.steps.length - 1);
-    const s = pack.steps[i];
-    if (s.angle) {
-      drawBendTarget(ctx, v, s.angle.target, s.angle.tol, s.angle.holdSec);
-      expertCap.lastElementChild!.textContent = `Target, step ${i + 1}`;
+    if (pack.steps[i]?.angle) {
+      toast('This step is a target angle, not a recorded motion: see DETAIL A.');
       return;
     }
-    const len = s.end - s.start;
-    const hold = Math.round(pack.fps * 0.6);
-    const k = Math.floor(((performance.now() - insetStart) / 1000) * pack.fps) % (len + hold);
-    const f = pack.frames[s.start + Math.min(len - 1, k)];
-    // crop to the hands so the motion is readable
-    const box = handsBox(pack.frames.slice(s.start, s.end));
-    const view: View = { ...v };
-    const map = (hd: HandObs) => {
-      const lm = hd.lm.slice();
-      for (let j = 0; j < 21; j++) {
-        lm[j * 3] = (lm[j * 3] - box.cx) * box.zoom + 0.5;
-        lm[j * 3 + 1] = (lm[j * 3 + 1] - box.cy) * box.zoom + 0.5;
-      }
-      return { ...hd, lm };
-    };
-    if (f) for (const hd of f.hands) drawHand(ctx, map(hd).lm, view, { color: COLORS.expert, width: 1.6, fill: true });
-    const p = Math.min(1, k / Math.max(1, len - 1));
-    ctx.fillStyle = COLORS.expert;
-    ctx.fillRect(0, v.h - 3 * v.dpr, p * v.w, 3 * v.dpr);
-    expertCap.lastElementChild!.textContent = `Expert, step ${i + 1}`;
+    watching = true;
+    if (mode !== 'idle') pauseCoaching();
+    stopSpeaking();
+    clip.stop();
+    clipRunning = false;
+    stageClip.setStep(i);
+    stageClip.setFlip(clipFlip());
+    watchLayer.hidden = false;
+    fitWatch();
+    watchCap.replaceChildren(
+      h('span', { class: 'label' }, `WATCH · STEP ${String(i + 1).padStart(2, '0')} / ${String(pack.steps.length).padStart(2, '0')}`),
+      h('span', { class: 'co-watch-title' }, pack.steps[i].label),
+      h('span', { class: 'label' }, `${prefs.clipSpeed === 0.5 ? '½×' : '1×'}${mode === 'idle' ? '' : ' · COACHING WAITS'} · CLICK OR W TO RETURN`),
+    );
+    stageClip.playOnce(() => stopWatch());
   }
+
+  function stopWatch(resume = true): void {
+    if (!watching) return;
+    watching = false;
+    stageClip.stop();
+    watchLayer.hidden = true;
+    if (resume) resumeCoaching();
+    else pausedAt = 0;
+  }
+
+  /** Sizes the stage clip to fit the stage at the video's own aspect. */
+  function fitWatch(): void {
+    const a = packAspect(base);
+    const w = Math.min(stage.clientWidth, stage.clientHeight * a);
+    stageClip.el.style.width = `${Math.floor(w)}px`;
+    stageClip.el.style.height = `${Math.floor(w / a)}px`;
+  }
+  watchBtn.addEventListener('click', () => watch());
+  watchLayer.addEventListener('click', () => stopWatch());
 
   // ---------------------------------------------------------------- keyboard & lifecycle
   const onKey = (e: KeyboardEvent) => {
@@ -1176,13 +1300,19 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     else if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') skipBtn.click();
     else if (e.key === 'g' || e.key === 'G') toggles.ghost.querySelector('input')!.click();
     else if (e.key === 'v' || e.key === 'V') toggles.voice.querySelector('input')!.click();
+    else if (e.key === 'w' || e.key === 'W') watch();
+    else if (e.key === 'Escape' && watching) stopWatch();
     else if (e.key === 'Escape' && mode !== 'idle') stopBtn.click();
   };
   window.addEventListener('keydown', onKey);
-  const onResize = () => drawStage();
+  const onResize = () => {
+    drawStage();
+    if (watching) fitWatch();
+  };
   window.addEventListener('resize', onResize);
 
   await fillPacks();
+  await loadMedia();
   renderCalChip();
   void fillLearners();
   renderScores();
@@ -1209,6 +1339,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     void endRep();
     stopAll();
     cancelAnimationFrame(insetRaf);
+    clip.destroy();
+    stageClip.destroy();
+    if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     tracker?.close();
     tracker = null;
     window.removeEventListener('keydown', onKey);
@@ -1223,23 +1356,4 @@ function check(label: string, initial: boolean, onChange: (v: boolean) => void, 
   input.checked = initial;
   input.addEventListener('change', () => onChange(input.checked));
   return h('label', { class: 'check' }, input, h('span', {}, label), key ? h('span', { class: 'kbd' }, key) : null);
-}
-
-/** Centre and zoom that frame every hand of a step inside the inset. */
-function handsBox(frames: readonly HandFrame[]): { cx: number; cy: number; zoom: number } {
-  let x0 = 1;
-  let y0 = 1;
-  let x1 = 0;
-  let y1 = 0;
-  for (const f of frames)
-    for (const hd of f.hands)
-      for (let j = 0; j < 21; j++) {
-        x0 = Math.min(x0, hd.lm[j * 3]);
-        x1 = Math.max(x1, hd.lm[j * 3]);
-        y0 = Math.min(y0, hd.lm[j * 3 + 1]);
-        y1 = Math.max(y1, hd.lm[j * 3 + 1]);
-      }
-  if (x1 <= x0) return { cx: 0.5, cy: 0.5, zoom: 1 };
-  const zoom = Math.min(3, 0.82 / Math.max(x1 - x0, y1 - y0));
-  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, zoom };
 }

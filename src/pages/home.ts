@@ -1,8 +1,10 @@
-import { PackError, parsePack, uid } from '../core/skillpack';
-import { activePack, allPacks, chooseActive, demoPack, isBuiltIn } from '../packs';
+import { PackError } from '../core/skillpack';
+import { activePack, allPacks, chooseActive, demoPack, importPack, isBuiltIn } from '../packs';
 import { hasAngleSteps } from '../core/skillpack';
-import { deletePack, getPack, savePack } from '../store/db';
-import { download, fmtTime, h, toast } from '../ui/dom';
+import type { SkillPack } from '../core/types';
+import { deletePack, listMediaIds } from '../store/db';
+import { exportPack } from '../store/packFile';
+import { downloadBlob, fmtTime, h, toast } from '../ui/dom';
 import { ensureSampleClass } from '../demo';
 
 const PIPELINE_SVG = `
@@ -25,12 +27,12 @@ const PIPELINE_SVG = `
     <text x="242" y="78">21 pts × xyz × 2 hands</text>
     <line x1="400" y1="65" x2="470" y2="65" stroke="#e7f0fa" marker-end="url(#arr)"/>
     <rect x="472" y="34" width="180" height="62" fill="none" stroke="#e7f0fa" stroke-opacity=".8"/>
-    <text x="484" y="58" fill="#e7f0fa" font-size="12">PAUSE SEGMENTER</text>
-    <text x="484" y="78">still ≥ 0.4 s → new step</text>
+    <text x="484" y="58" fill="#e7f0fa" font-size="12">STEP SPLITTER</text>
+    <text x="484" y="78">pauses · count · marks · cuts</text>
     <line x1="652" y1="65" x2="722" y2="65" stroke="#e7f0fa" marker-end="url(#arr)"/>
     <rect x="724" y="34" width="186" height="62" fill="none" stroke="#5fd0ff"/>
-    <text x="736" y="58" fill="#5fd0ff" font-size="12">SKILL PACK .json</text>
-    <text x="736" y="78">frames + steps + labels</text>
+    <text x="736" y="58" fill="#5fd0ff" font-size="12">SKILL PACK</text>
+    <text x="736" y="78">landmarks + steps + video</text>
     <!-- drop to coach -->
     <line x1="817" y1="96" x2="817" y2="150" stroke="#5fd0ff" stroke-dasharray="3 3" marker-end="url(#arr)"/>
     <!-- row 2: learner -->
@@ -60,10 +62,24 @@ const PIPELINE_SVG = `
 
 export async function mount(root: HTMLElement): Promise<() => void> {
   const tableBody = h('tbody');
-  const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+  const fileIn = h('input', { type: 'file', accept: 'application/json,.json,application/zip,.zip', hidden: true });
+
+  async function exportOne(p: SkillPack, btn: HTMLButtonElement): Promise<void> {
+    btn.disabled = true;
+    try {
+      const x = await exportPack(p);
+      downloadBlob(x.name, x.blob);
+      if (x.withVideo) toast(`Exported “${p.name}” with its video (${(x.blob.size / 1048576).toFixed(1)} MB zip).`);
+    } catch (e) {
+      toast(`Could not export: ${(e as Error).message}`, 'err', 6000);
+    } finally {
+      btn.disabled = false;
+    }
+  }
 
   async function render(): Promise<void> {
-    const [packs, active] = await Promise.all([allPacks(), activePack()]);
+    const [packs, active, kept] = await Promise.all([allPacks(), activePack(), listMediaIds().catch(() => [] as string[])]);
+    const withVideo = new Set(kept);
     tableBody.replaceChildren(
       ...packs.map((p, i) => {
         const isDemo = isBuiltIn(p.id);
@@ -72,7 +88,17 @@ export async function mount(root: HTMLElement): Promise<() => void> {
           'tr',
           { class: on ? 'on' : '' },
           h('td', { class: 'n mono dim' }, String(i + 1).padStart(2, '0')),
-          h('td', {}, h('div', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px' }, isDemo ? (hasAngleSteps(p) ? 'built-in · object angle (rod detector)' : 'built-in · synthetic landmarks') : p.source.fileName)),
+          h(
+            'td',
+            {},
+            h('div', {}, p.name),
+            h(
+              'div',
+              { class: 'muted', style: 'font-size:12px' },
+              isDemo ? (hasAngleSteps(p) ? 'built-in · object angle (rod detector)' : 'built-in · synthetic landmarks') : p.source.fileName,
+              p.source.mediaId && withVideo.has(p.source.mediaId) ? h('span', { class: 'chip home-video', title: 'The tutorial video is kept with this pack: the coach shows it, and Export makes a .zip with it' }, 'VIDEO') : null,
+            ),
+          ),
           h('td', { class: 'n' }, String(p.steps.length)),
           h('td', { class: 'n' }, p.frames.length ? fmtTime(p.source.durationSec) : '—'),
           h('td', { class: 'n' }, p.frames.length ? String(p.frames.length) : '—'),
@@ -88,7 +114,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
                 : h('button', { class: 'btn small', onclick: () => (chooseActive(p.id), void render()) }, 'Use'),
               h('a', { class: 'btn small', href: '#/coach', onclick: () => chooseActive(p.id) }, 'Coach'),
               h('a', { class: 'btn small', href: `#/edit?id=${encodeURIComponent(p.id)}` }, 'Edit'),
-              h('button', { class: 'btn small', onclick: () => download(`${slug(p.name)}.mimic.json`, JSON.stringify(p)) }, 'Export'),
+              h(
+                'button',
+                {
+                  class: 'btn small',
+                  title: p.source.mediaId && withVideo.has(p.source.mediaId) ? 'Download the pack and its video as a .zip' : 'Download the pack as .mimic.json',
+                  onclick: (e: Event) => void exportOne(p, e.currentTarget as HTMLButtonElement),
+                },
+                'Export',
+              ),
               isDemo
                 ? null
                 : h(
@@ -116,15 +150,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     fileIn.value = '';
     if (!f) return;
     try {
-      const pack = parsePack(JSON.parse(await f.text()) as unknown);
-      // never overwrite the built-in pack or an existing one silently
-      if (isBuiltIn(pack.id) || (await getPack(pack.id))) {
-        pack.id = uid();
-        pack.name = `${pack.name} (copy)`;
-      }
-      await savePack(pack);
+      const { pack, withVideo } = await importPack(f);
       chooseActive(pack.id);
-      toast(`Imported “${pack.name}” (${pack.steps.length} steps).`);
+      toast(`Imported “${pack.name}” (${pack.steps.length} steps${withVideo ? ', with its video' : ''}).`);
       void render();
     } catch (e) {
       toast(e instanceof PackError ? e.message : `Could not read that file: ${(e as Error).message}`, 'err', 6000);
@@ -217,7 +245,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       h(
         'div',
         { class: 'row', style: 'margin-top:12px' },
-        h('button', { class: 'btn', onclick: () => fileIn.click() }, 'Import skill pack JSON'),
+        h('button', { class: 'btn', title: 'A .mimic.json, or a .mimic.zip with the video', onclick: () => fileIn.click() }, 'Import skill pack'),
         h('a', { class: 'btn', href: '#/extract' }, 'Extract a new one'),
         fileIn,
       ),
@@ -242,7 +270,4 @@ async function startDemo(btn: HTMLButtonElement): Promise<void> {
   location.hash = '#/coach?demo=good';
 }
 
-function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'skill';
-}
 

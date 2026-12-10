@@ -67,6 +67,10 @@ export interface SkillPack {
     /** facing = expert faces the camera (like a webcam); pov = filmed over the shoulder / first person. */
     view: ExpertView;
     synthetic?: boolean;
+    /** frames where a new camera shot begins (detected during extraction) */
+    cuts?: number[];
+    /** the tutorial video kept on this device (IndexedDB `media`), shared by duplicates of the pack */
+    mediaId?: string;
   };
   /** Sampling rate of `frames`. */
   fps: number;

@@ -11,7 +11,7 @@ import type { Handedness } from '../core/handedCoach';
 import type { Rep, SkillPack } from '../core/types';
 
 const DB_NAME = 'mimic';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
@@ -44,6 +44,8 @@ export function openDb(): Promise<IDBDatabase> {
         const reps = r.transaction!.objectStore('reps');
         if (!reps.indexNames.contains('learnerId')) reps.createIndex('learnerId', 'learnerId');
         if (!db.objectStoreNames.contains('learners')) db.createObjectStore('learners', { keyPath: 'id' });
+        // v3: tutorial videos kept with their packs
+        if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
       };
       r.onsuccess = () => res(r.result);
       r.onerror = () => {
@@ -80,10 +82,63 @@ export async function getPack(id: string): Promise<SkillPack | undefined> {
   return (await req(db.transaction('packs').objectStore('packs').get(id))) as SkillPack | undefined;
 }
 
+/** Deletes a pack, and its video when no other pack (a duplicate) still uses it. */
 export async function deletePack(id: string): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction('packs', 'readwrite');
-  tx.objectStore('packs').delete(id);
+  const tx = db.transaction(['packs', 'media'], 'readwrite');
+  const packs = tx.objectStore('packs');
+  const gone = (await req(packs.get(id))) as SkillPack | undefined;
+  packs.delete(id);
+  const mediaId = gone?.source.mediaId;
+  if (mediaId) {
+    const all = (await req(packs.getAll())) as SkillPack[];
+    if (!all.some((p) => p.id !== id && p.source.mediaId === mediaId)) tx.objectStore('media').delete(mediaId);
+  }
+  await done(tx);
+}
+
+// ---------------------------------------------------------------- media (tutorial videos)
+
+/** A tutorial video kept with its pack(s) so the coach can show the real thing. Local only. */
+export interface MediaRecord {
+  id: string;
+  blob: Blob;
+  name: string;
+  mime: string;
+  bytes: number;
+  width: number;
+  height: number;
+  duration: number;
+  createdAt: string;
+}
+
+export async function saveMedia(m: MediaRecord): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('media', 'readwrite');
+  tx.objectStore('media').put(m);
+  await done(tx);
+}
+
+export async function getMedia(id: string): Promise<MediaRecord | undefined> {
+  const db = await openDb();
+  return (await req(db.transaction('media').objectStore('media').get(id))) as MediaRecord | undefined;
+}
+
+export async function hasMedia(id: string): Promise<boolean> {
+  const db = await openDb();
+  return (await req(db.transaction('media').objectStore('media').getKey(id))) !== undefined;
+}
+
+/** Ids of every stored video. */
+export async function listMediaIds(): Promise<string[]> {
+  const db = await openDb();
+  return (await req(db.transaction('media').objectStore('media').getAllKeys())) as string[];
+}
+
+export async function deleteMedia(id: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('media', 'readwrite');
+  tx.objectStore('media').delete(id);
   await done(tx);
 }
 
@@ -125,9 +180,13 @@ export interface Prefs {
   mirror: boolean;
   /** auto = detect from the first step; left = match against the mirror image of the expert */
   handedness: Handedness;
+  /** playback speed of the expert's clip in the coach */
+  clipSpeed: 1 | 0.5;
+  /** draw the expert's skeleton over their video */
+  clipBones: boolean;
 }
 
-const DEFAULT_PREFS: Prefs = { voice: true, ghost: true, labels: true, mirror: true, handedness: 'auto' };
+const DEFAULT_PREFS: Prefs = { voice: true, ghost: true, labels: true, mirror: true, handedness: 'auto', clipSpeed: 1, clipBones: true };
 
 export function getPrefs(): Prefs {
   try {
@@ -135,6 +194,7 @@ export function getPrefs(): Prefs {
     // v1 stored a boolean
     if (raw.handedness === undefined && raw.leftHanded !== undefined) raw.handedness = raw.leftHanded ? 'left' : 'auto';
     delete raw.leftHanded;
+    if (raw.clipSpeed !== undefined && raw.clipSpeed !== 1 && raw.clipSpeed !== 0.5) delete raw.clipSpeed;
     return { ...DEFAULT_PREFS, ...raw };
   } catch {
     return { ...DEFAULT_PREFS };

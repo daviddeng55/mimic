@@ -60,12 +60,17 @@ export function scoreColor(x: number): string {
 }
 
 export function download(name: string, data: string, type = 'application/json'): void {
-  const url = URL.createObjectURL(new Blob([data], { type }));
+  downloadBlob(name, new Blob([data], { type }));
+}
+
+export function downloadBlob(name: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // a large file takes a while to hand over to the download
+  setTimeout(() => URL.revokeObjectURL(url), blob.size > 50e6 ? 120_000 : 5_000);
 }
 
 /** Segmented toggle (radio-like buttons). */

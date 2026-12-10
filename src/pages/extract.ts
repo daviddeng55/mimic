@@ -1,16 +1,18 @@
 /**
  * SHEET 02 — Expert extractor.
- * Load a tutorial video → sample frames → MediaPipe Hands → clean up → split at pauses →
- * label steps → save/download a skill pack.
+ * Load a tutorial video → sample frames → MediaPipe Hands (+ scene-cut detection) → clean up →
+ * split into steps (at pauses, by a step count, or at the author's marks) → label → save the
+ * skill pack, with the video kept on this device for the coach.
  */
+import { CutDetector, findCuts, THUMB_H, THUMB_W, toLuma } from '../core/cuts';
 import { expertFixture, FIXTURE_ASPECT } from '../core/fixture';
 import { HandSideStabilizer } from '../core/handAssign';
-import { segmentByPauses, type Segmentation } from '../core/segment';
+import { segmentAtMarks, segmentByCount, segmentByPauses, stepQuality, type Segmentation } from '../core/segment';
 import { compactFrames, stepsFromSegments, uid } from '../core/skillpack';
 import { fillGaps, smoothFrames } from '../core/smooth';
 import type { ExpertView, HandFrame, SkillPack, Step } from '../core/types';
 import { chooseActive } from '../packs';
-import { savePack } from '../store/db';
+import { saveMedia, savePack } from '../store/db';
 import { download, fmtTime, h, segButtons, toast } from '../ui/dom';
 import { COLORS, drawGrid, drawHand, drawHandBox, drawJointAngles, fitCanvas, MONO, tag } from '../ui/draw';
 import type { HandTracker } from '../vision/handTracker';
@@ -18,18 +20,27 @@ import type { HandTracker } from '../vision/handTracker';
 interface Source {
   name: string;
   url: string | null; // null for the synthetic sample
+  file: File | null;
   width: number;
   height: number;
   duration: number;
 }
 
+type SplitMode = 'auto' | 'count' | 'marks';
+
 const STEP_TINTS = ['rgba(95,208,255,0.16)', 'rgba(231,240,250,0.10)'];
+/** videos larger than this are not kept by default (the coach still works without them) */
+const KEEP_VIDEO_MAX = 400 * 1024 * 1024;
 
 export function mount(root: HTMLElement): () => void {
   let src: Source | null = null;
   let frames: HandFrame[] = [];
   let seg: Segmentation | null = null;
   let steps: Step[] = [];
+  let cuts: number[] = [];
+  let marks: number[] = []; // frame indices
+  let mode: SplitMode = 'auto';
+  let count = 5;
   let fps = 15;
   let view: ExpertView = 'facing';
   let sensitivity = 0.3;
@@ -39,6 +50,8 @@ export function mount(root: HTMLElement): () => void {
   let abort = false;
   let raf = 0;
   let tracker: HandTracker | null = null;
+  /** the video already stored for this source (saving twice must not store it twice) */
+  let savedMediaId: string | null = null;
 
   // ---------------------------------------------------------------- elements
   const video = h('video', { muted: true, playsinline: true, preload: 'auto', class: 'ex-video' });
@@ -51,7 +64,7 @@ export function mount(root: HTMLElement): () => void {
   );
   const hud = h('div', { class: 'stage-hud' }, h('span', {}, 'SRC —'), h('span', {}, 'T 0:00.0'));
   const stage = h('div', { class: 'stage ex-stage' }, video, overlay, stageEmpty, hud);
-  const timeline = h('canvas', { class: 'timeline', tabindex: 0, 'aria-label': 'Timeline: motion energy and steps. Click to seek; arrow keys step frames.' });
+  const timeline = h('canvas', { class: 'timeline', tabindex: 0, 'aria-label': 'Timeline: motion energy, steps, scene cuts and marks. Click to seek; arrow keys step frames; M marks a step boundary.' });
 
   const fileIn = h('input', { type: 'file', accept: 'video/*' });
   const drop = h(
@@ -74,14 +87,32 @@ export function mount(root: HTMLElement): () => void {
   const meter = h('div', { class: 'meter expert' }, h('i'));
   const status = h('div', { class: 'mono dim', style: 'font-size:11px;min-height:16px' }, 'Idle.');
 
+  // C · Steps: how to split
+  const modeSeg = segButtons(['auto', 'count', 'marks'], 'auto', (v) => setMode(v as SplitMode));
   const sensIn = h('input', { type: 'range', min: 0.05, max: 0.8, step: 0.01, value: sensitivity, 'aria-label': 'Pause sensitivity' });
   const sensVal = h('span', { class: 'num dim' }, sensitivity.toFixed(2));
   const pauseIn = h('input', { type: 'range', min: 0.15, max: 1.5, step: 0.05, value: minPause, 'aria-label': 'Minimum pause' });
   const pauseVal = h('span', { class: 'num dim' }, `${minPause.toFixed(2)} s`);
+  const countVal = h('span', { class: 'num ex-count' }, String(count));
+  const countDown = h('button', { class: 'btn small', 'aria-label': 'Fewer steps' }, '−');
+  const countUp = h('button', { class: 'btn small', 'aria-label': 'More steps' }, '+');
+  const markBtn = h('button', { class: 'btn small', title: 'Mark the end of a step at the playhead (M)' }, 'Mark ', h('span', { class: 'k' }, 'M'));
+  const clearMarks = h('button', { class: 'btn small', disabled: true }, 'Clear marks');
+  const markInfo = h('span', { class: 'dim mono', style: 'font-size:11px' }, 'no marks');
+  const autoRows = [h('span', { class: 'label' }, 'Sensitivity'), h('div', { class: 'row', style: 'flex-wrap:nowrap' }, sensIn, sensVal), h('span', { class: 'label' }, 'Min pause'), h('div', { class: 'row', style: 'flex-wrap:nowrap' }, pauseIn, pauseVal)];
+  const countRows = [h('span', { class: 'label' }, 'Steps'), h('div', { class: 'row', style: 'flex-wrap:nowrap' }, countDown, countVal, countUp, h('span', { class: 'dim', style: 'font-size:12px' }, 'split where motion dips most'))];
+  const markRows = [h('span', { class: 'label' }, 'Marks'), h('div', { class: 'row' }, markBtn, clearMarks, markInfo)];
+  const modeHelp = h('div', { class: 'dim ex-modehelp' }, '');
+  const cutInfo = h('div', { class: 'mono dim', style: 'font-size:11px;margin-top:8px' }, '');
+  const splitHint = h('div', { class: 'note warn ex-hint', hidden: true });
 
   const stepsBody = h('tbody');
   const splitBtn = h('button', { class: 'btn small', disabled: true }, 'Split at playhead');
   const nameIn = h('input', { type: 'text', value: 'Square knot', 'aria-label': 'Skill name' });
+  const keepIn = h('input', { type: 'checkbox' });
+  keepIn.checked = true;
+  const keepLabel = h('span', {}, 'Keep the video with the pack');
+  const keepRow = h('label', { class: 'check', title: 'The coach plays each step’s clip next to the live view. Stored in this browser only.', hidden: true }, keepIn, keepLabel);
   const saveBtn = h('button', { class: 'btn primary', disabled: true }, 'Save & coach');
   const editBtn = h('button', { class: 'btn', disabled: true, title: 'Save, then fine-tune boundaries, tolerances and tips in the pack editor' }, 'Save & edit');
   const dlBtn = h('button', { class: 'btn', disabled: true }, 'Download JSON');
@@ -89,7 +120,7 @@ export function mount(root: HTMLElement): () => void {
 
   root.append(
     h('h1', { class: 'sheet-title' }, h('span', { class: 'no' }, 'SHEET 02'), 'Expert extractor'),
-    h('p', { class: 'lede' }, 'Turns one tutorial video into a skill pack: per-frame 3D hand landmarks, split into steps wherever the expert pauses.'),
+    h('p', { class: 'lede' }, 'Turns one tutorial video into a skill pack: per-frame 3D hand landmarks, split into steps where the expert pauses, into a number of steps you choose, or where you mark them while watching.'),
     h(
       'div',
       { class: 'ex-grid' },
@@ -104,7 +135,7 @@ export function mount(root: HTMLElement): () => void {
             'div',
             { class: 'frame-head', style: 'margin:0 0 6px' },
             h('span', { class: 'label' }, 'FIG. 2 — ', h('b', {}, 'Motion energy & steps')),
-            h('span', { class: 'legend' }, h('span', { class: 'le' }, h('i'), 'energy'), h('span', { class: 'at' }, h('i'), 'pause threshold'), h('span', { class: 'ex' }, h('i'), 'step')),
+            h('span', { class: 'legend' }, h('span', { class: 'le' }, h('i'), 'energy'), h('span', { class: 'ex' }, h('i'), 'step'), h('span', { class: 'at' }, h('i'), 'pause θ / mark'), h('span', { class: 'cut' }, h('i'), 'cut')),
           ),
           timeline,
         ),
@@ -132,15 +163,10 @@ export function mount(root: HTMLElement): () => void {
         h(
           'section',
           { class: 'frame' },
-          h('div', { class: 'frame-head' }, h('span', { class: 'label' }, 'C · ', h('b', {}, 'Segmentation'))),
-          h(
-            'div',
-            { class: 'ex-form' },
-            h('span', { class: 'label' }, 'Sensitivity'),
-            h('div', { class: 'row', style: 'flex-wrap:nowrap' }, sensIn, sensVal),
-            h('span', { class: 'label' }, 'Min pause'),
-            h('div', { class: 'row', style: 'flex-wrap:nowrap' }, pauseIn, pauseVal),
-          ),
+          h('div', { class: 'frame-head' }, h('span', { class: 'label' }, 'C · ', h('b', {}, 'Steps'))),
+          h('div', { class: 'ex-form' }, h('span', { class: 'label' }, 'Split'), h('div', { class: 'row' }, modeSeg.el), ...autoRows, ...countRows, ...markRows),
+          modeHelp,
+          cutInfo,
         ),
       ),
     ),
@@ -148,13 +174,25 @@ export function mount(root: HTMLElement): () => void {
       'section',
       { style: 'margin-top:22px' },
       h('h2', { class: 'part' }, h('span', { class: 'tag' }, 'SCHEDULE B'), 'Steps'),
+      splitHint,
       h(
         'table',
         { class: 'spec steps-table' },
         h(
           'thead',
           {},
-          h('tr', {}, h('th', { class: 'n' }, 'No.'), h('th', {}, 'Label'), h('th', {}, 'Tip (spoken when stuck)'), h('th', { class: 'n' }, 'In'), h('th', { class: 'n' }, 'Out'), h('th', { class: 'n' }, 'Dur'), h('th', {}, '')),
+          h(
+            'tr',
+            {},
+            h('th', { class: 'n' }, 'No.'),
+            h('th', {}, 'Label'),
+            h('th', {}, 'Tip (spoken when stuck)'),
+            h('th', { class: 'n' }, 'In'),
+            h('th', { class: 'n' }, 'Out'),
+            h('th', { class: 'n' }, 'Dur'),
+            h('th', { class: 'n', title: 'Frames with both hands found' }, 'Hands'),
+            h('th', {}, ''),
+          ),
         ),
         stepsBody,
       ),
@@ -163,6 +201,7 @@ export function mount(root: HTMLElement): () => void {
         { class: 'row ex-save', style: 'margin-top:14px' },
         splitBtn,
         h('span', { style: 'flex:1' }),
+        keepRow,
         h('label', { class: 'field', style: 'width:260px' }, h('span', { class: 'label' }, 'Skill name'), nameIn),
         h('div', { class: 'row', style: 'align-self:end' }, dlBtn, editBtn, saveBtn),
       ),
@@ -177,11 +216,20 @@ export function mount(root: HTMLElement): () => void {
     frames = [];
     seg = null;
     steps = [];
+    cuts = [];
+    marks = [];
+    savedMediaId = null;
     playhead = 0;
     stageEmpty.hidden = !!s;
     extractBtn.disabled = !s || !s.url;
-    srcMeta.textContent = s ? `${s.name} · ${s.width}×${s.height} · ${fmtTime(s.duration)}` : '—';
+    srcMeta.textContent = s ? `${s.name} · ${s.width}×${s.height} · ${fmtTime(s.duration)}${s.file ? ` · ${mb(s.file.size)}` : ''}` : '—';
     hud.firstElementChild!.textContent = s ? `SRC ${s.name.toUpperCase()}` : 'SRC —';
+    keepRow.hidden = !s?.file;
+    if (s?.file) {
+      keepIn.checked = s.file.size <= KEEP_VIDEO_MAX;
+      keepLabel.textContent = `Keep the video with the pack (${mb(s.file.size)})`;
+    }
+    renderMode();
     renderSteps();
     drawAll();
   }
@@ -201,7 +249,7 @@ export function mount(root: HTMLElement): () => void {
         toast('Could not read the video duration.', 'err');
         return;
       }
-      setSource({ name: f.name, url, width: video.videoWidth, height: video.videoHeight, duration: video.duration });
+      setSource({ name: f.name, url, file: f, width: video.videoWidth, height: video.videoHeight, duration: video.duration });
       status.textContent = 'Ready. Choose a sample rate and extract.';
       nameIn.value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
     };
@@ -224,7 +272,7 @@ export function mount(root: HTMLElement): () => void {
     video.load();
     video.hidden = true;
     const { pack } = expertFixture();
-    setSource({ name: 'synthetic-square-knot', url: null, width: 1280, height: 720, duration: pack.source.durationSec });
+    setSource({ name: 'synthetic-square-knot', url: null, file: null, width: 1280, height: 720, duration: pack.source.durationSec });
     fps = pack.fps;
     fpsSeg.set(String(fps));
     frames = pack.frames;
@@ -248,6 +296,20 @@ export function mount(root: HTMLElement): () => void {
     });
   }
 
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = THUMB_W;
+  thumbCanvas.height = THUMB_H;
+  /** A 48 × 27 grayscale copy of the current video frame, for scene-cut detection. */
+  function thumbnail(): Uint8Array | null {
+    try {
+      const c = thumbCanvas.getContext('2d', { willReadFrequently: true })!;
+      c.drawImage(video, 0, 0, THUMB_W, THUMB_H);
+      return toLuma(c.getImageData(0, 0, THUMB_W, THUMB_H).data);
+    } catch {
+      return null;
+    }
+  }
+
   extractBtn.addEventListener('click', async () => {
     if (!src?.url || busy) return;
     busy = true;
@@ -262,17 +324,25 @@ export function mount(root: HTMLElement): () => void {
         const { HandTracker } = await import('../vision/handTracker');
         tracker = await HandTracker.create({ minConfidence: 0.4 });
       }
+      // Exact seeks to every sample time. (Detecting on frames while the video plays is faster
+      // but not reliable: in Chrome the frame MediaPipe receives from a playing video can lag or
+      // differ from the one presented, and on a real tutorial it lost the second hand for 6 s.)
       const stab = new HandSideStabilizer();
+      const det = new CutDetector({ fps });
       const n = Math.floor(src.duration * fps) + 1;
       const out: HandFrame[] = [];
       const t0 = performance.now();
       let withHands = 0;
+      let thumbsOk = true;
       for (let i = 0; i < n && !abort; i++) {
         const t = Math.min(src.duration - 0.001, i / fps);
         await seek(t);
         const hands = stab.assign(tracker.detect(video, t * 1000));
         if (hands.length) withHands++;
         out.push({ t, hands });
+        const th = thumbsOk ? thumbnail() : null;
+        if (th) det.push(th, hands);
+        else thumbsOk = false;
         if (i % 3 === 0 || i === n - 1) {
           const el = (performance.now() - t0) / 1000;
           (meter.firstElementChild as HTMLElement).style.width = `${((i + 1) / n) * 100}%`;
@@ -289,8 +359,10 @@ export function mount(root: HTMLElement): () => void {
         frames = [];
       } else {
         frames = smoothFrames(fillGaps(out, Math.round(fps * 0.2)), 1);
+        cuts = thumbsOk ? findCuts(det.scores(), { fps }) : [];
         const pct = Math.round((withHands / Math.max(1, n)) * 100);
-        status.textContent = `Done: ${n} frames, hands found in ${pct}% (${tracker.delegate}).`;
+        const el = (performance.now() - t0) / 1000;
+        status.textContent = `Done: ${n} frames in ${el.toFixed(0)} s, hands found in ${pct}% (${tracker.delegate}).`;
         if (pct < 50) toast('Hands were found in under half of the frames — results may be poor. Better lighting or a closer shot helps.', 'err', 7000);
         resegment();
         setPlayhead(0);
@@ -314,10 +386,42 @@ export function mount(root: HTMLElement): () => void {
     return src ? src.width / src.height : FIXTURE_ASPECT;
   }
 
+  function setMode(m: SplitMode): void {
+    mode = m;
+    modeSeg.set(m);
+    renderMode();
+    resegment();
+  }
+
+  function renderMode(): void {
+    for (const el of autoRows) el.hidden = mode !== 'auto';
+    for (const el of countRows) el.hidden = mode !== 'count';
+    for (const el of markRows) el.hidden = mode !== 'marks';
+    modeHelp.textContent =
+      mode === 'auto'
+        ? 'A new step starts wherever the expert holds still for the minimum pause.'
+        : mode === 'count'
+          ? 'For tutorials without clear pauses: the boundaries go where the motion dips most, spaced out evenly.'
+          : 'Play the video and press M (or Mark) where each step ends. Marks snap to the nearest moment of least motion.';
+    markInfo.textContent = marks.length ? `${marks.length} mark${marks.length > 1 ? 's' : ''} · ${marks.length + 1} steps` : 'no marks yet';
+    clearMarks.disabled = !marks.length;
+    countVal.textContent = String(count);
+    countDown.disabled = count <= 2;
+    countUp.disabled = count >= 16;
+    cutInfo.textContent = !frames.length ? '' : cuts.length ? `${cuts.length} scene cut${cuts.length > 1 ? 's' : ''} found (${cuts.map((c) => fmtTime(frames[c]?.t ?? c / fps)).join(', ')}) · no step spans a cut` : src?.url ? 'No scene cuts found.' : '';
+  }
+
   function resegment(): void {
     if (!frames.length) return;
-    seg = segmentByPauses(frames, { fps, aspect: aspect(), view, sensitivity, minPause });
-    steps = stepsFromSegments(seg.steps, steps.length === seg.steps.length ? steps : undefined);
+    const base = { fps, aspect: aspect(), view, cuts };
+    seg =
+      mode === 'count'
+        ? segmentByCount(frames, { ...base, count })
+        : mode === 'marks'
+          ? segmentAtMarks(frames, marks, base)
+          : segmentByPauses(frames, { ...base, sensitivity, minPause });
+    steps = stepsFromSegments(seg.steps, steps.length === seg.steps.length ? steps : undefined, { squareKnot: !src?.url });
+    renderMode();
     renderSteps();
     drawAll();
   }
@@ -330,6 +434,29 @@ export function mount(root: HTMLElement): () => void {
   pauseIn.addEventListener('input', () => {
     minPause = Number(pauseIn.value);
     pauseVal.textContent = `${minPause.toFixed(2)} s`;
+    resegment();
+  });
+  countDown.addEventListener('click', () => {
+    count = Math.max(2, count - 1);
+    resegment();
+  });
+  countUp.addEventListener('click', () => {
+    count = Math.min(16, count + 1);
+    resegment();
+  });
+
+  function addMark(): void {
+    if (!frames.length || busy) return;
+    const f = Math.round(playhead * fps);
+    if (marks.some((m) => Math.abs(m - f) < fps * 0.4)) return; // a double tap
+    marks = [...marks, f].sort((a, b) => a - b);
+    if (mode !== 'marks') setMode('marks');
+    else resegment();
+    toast(`Marked ${fmtTime(playhead)} · ${marks.length + 1} steps`, 'info', 1200);
+  }
+  markBtn.addEventListener('click', addMark);
+  clearMarks.addEventListener('click', () => {
+    marks = [];
     resegment();
   });
 
@@ -345,39 +472,48 @@ export function mount(root: HTMLElement): () => void {
     editBtn.disabled = !ready;
     dlBtn.disabled = !ready;
     splitBtn.disabled = !ready;
+    splitHint.hidden = true;
     if (!ready) {
       const anyHands = frames.some((f) => f.hands.length);
       const msg = !frames.length
         ? 'Steps appear here after extraction.'
         : !anyHands
           ? 'No hands were detected in this video. Try a closer, brighter shot with both hands visible.'
-          : 'No pauses found — lower the sensitivity or the minimum pause.';
-      stepsBody.replaceChildren(h('tr', {}, h('td', { colspan: 7, class: 'dim', style: 'padding:14px 8px' }, msg)));
+          : mode === 'auto'
+            ? 'No pauses found. Lower the sensitivity or the minimum pause, or split by a step count.'
+            : 'No steps yet.';
+      stepsBody.replaceChildren(h('tr', {}, h('td', { colspan: 8, class: 'dim', style: 'padding:14px 8px' }, msg)));
       summary.textContent = '';
       return;
     }
     const cur = stepAt(playhead);
+    const twoHanded = frames.filter((f) => f.hands.length >= 2).length > frames.filter((f) => f.hands.length === 1).length;
     stepsBody.replaceChildren(
       ...steps.map((s, i) => {
         const label = h('input', { type: 'text', value: s.label, 'aria-label': `Step ${i + 1} label` });
         label.addEventListener('input', () => (steps[i].label = label.value));
         const tip = h('input', { type: 'text', value: s.tip ?? '', placeholder: 'optional', 'aria-label': `Step ${i + 1} tip` });
         tip.addEventListener('input', () => (steps[i].tip = tip.value || undefined));
+        const q = stepQuality(frames, s, seg?.energy);
+        const flag = twoHanded && q.both < 0.5 ? 'ONE HAND' : q.any < 0.5 ? 'FEW HANDS' : q.motion < 0.15 ? 'STILL' : '';
+        const why = flag === 'ONE HAND' ? 'Both hands are visible in under half of this step: probably a close-up or a cut-away, not part of the skill.' : flag === 'FEW HANDS' ? 'Hands were found in under half of this step.' : flag === 'STILL' ? 'Almost no motion: the expert may be talking, not demonstrating.' : '';
         return h(
           'tr',
           { class: i === cur ? 'on' : '' },
           h('td', { class: 'n mono' }, String(i + 1).padStart(2, '0')),
-          h('td', { style: 'min-width:220px' }, label),
-          h('td', { style: 'min-width:220px' }, tip),
+          h('td', { style: 'min-width:200px' }, label),
+          h('td', { style: 'min-width:200px' }, tip),
           h('td', { class: 'n' }, h('button', { class: 'linkish', onclick: () => setPlayhead(frames[s.start]?.t ?? 0) }, fmtTime(frames[s.start]?.t ?? 0))),
           h('td', { class: 'n' }, fmtTime(frames[s.end - 1]?.t ?? 0)),
           h('td', { class: 'n' }, `${((s.end - s.start) / fps).toFixed(1)} s`),
+          h('td', { class: 'n', style: `color:${q.both >= 0.8 || !twoHanded ? 'var(--ink-2)' : 'var(--attn)'}` }, `${Math.round((twoHanded ? q.both : q.any) * 100)}%`),
           h(
             'td',
             {},
             h(
               'div',
               { class: 'row', style: 'justify-content:flex-end;flex-wrap:nowrap' },
+              flag ? h('span', { class: 'chip warn', title: why }, flag) : null,
               h('button', { class: 'btn small', disabled: i === steps.length - 1, title: 'Merge with the next step', onclick: () => merge(i) }, 'Merge ↓'),
               h('button', { class: 'btn small danger', title: 'Delete this step', onclick: () => ((steps = steps.filter((_, k) => k !== i)), reindex()) }, 'Del'),
             ),
@@ -387,6 +523,19 @@ export function mount(root: HTMLElement): () => void {
     );
     const total = steps.reduce((a, s) => a + s.end - s.start, 0) / fps;
     summary.textContent = `${steps.length} steps · ${total.toFixed(1)} s of motion · ${frames.length} frames @ ${fps} fps`;
+    // pause detection on a tutorial that never pauses gives slivers: say so, offer the count split
+    if (mode === 'auto' && steps.length >= 4) {
+      const short = steps.filter((s) => (s.end - s.start) / fps < 1.5).length;
+      if (short >= 2 || short / steps.length > 0.3) {
+        const n = Math.max(2, Math.min(8, steps.length - short));
+        splitHint.replaceChildren(
+          h('span', {}, `The expert rarely pauses: ${short} of ${steps.length} steps are shorter than 1.5 s. `),
+          h('button', { class: 'linkish', onclick: () => ((count = n), setMode('count')) }, `Split into ${n} steps instead`),
+          h('span', {}, ' or mark the steps while the video plays (M).'),
+        );
+        splitHint.hidden = false;
+      }
+    }
   }
 
   function merge(i: number): void {
@@ -415,7 +564,7 @@ export function mount(root: HTMLElement): () => void {
   }
 
   // ---------------------------------------------------------------- save
-  function buildPack(): SkillPack {
+  function buildPack(mediaId?: string): SkillPack {
     return {
       format: 'mimic.skillpack',
       version: 2,
@@ -423,36 +572,50 @@ export function mount(root: HTMLElement): () => void {
       name: nameIn.value.trim() || 'Untitled skill',
       description: `Extracted from ${src?.name ?? 'video'}`,
       createdAt: new Date().toISOString(),
-      source: { fileName: src?.name ?? 'unknown', durationSec: src?.duration ?? 0, width: src?.width ?? 1280, height: src?.height ?? 720, view, synthetic: !src?.url },
+      source: {
+        fileName: src?.name ?? 'unknown',
+        durationSec: src?.duration ?? 0,
+        width: src?.width ?? 1280,
+        height: src?.height ?? 720,
+        view,
+        synthetic: !src?.url,
+        cuts: cuts.length ? [...cuts] : undefined,
+        mediaId,
+      },
       fps,
       frames: compactFrames(frames),
       steps: steps.map((s, i) => ({ ...s, index: i, label: s.label.trim() || `Step ${i + 1}` })),
     };
   }
 
-  editBtn.addEventListener('click', async () => {
+  /** Stores the tutorial video once (if wanted) and returns its id. */
+  async function keepVideo(): Promise<string | undefined> {
+    if (!src?.file || !keepIn.checked) return undefined;
+    if (savedMediaId) return savedMediaId;
+    const id = uid('media');
     try {
-      const p = buildPack();
-      await savePack(p);
-      chooseActive(p.id);
-      toast(`Saved “${p.name}”. Opening the editor.`);
-      location.hash = `#/edit?id=${encodeURIComponent(p.id)}`;
+      await saveMedia({ id, blob: src.file, name: src.name, mime: src.file.type || 'video/mp4', bytes: src.file.size, width: src.width, height: src.height, duration: src.duration, createdAt: new Date().toISOString() });
+      savedMediaId = id;
+      return id;
     } catch (e) {
-      toast(`Could not save: ${(e as Error).message}`, 'err');
+      toast(`The pack is saved, but the video could not be kept: ${(e as Error).message}`, 'err', 6000);
+      return undefined;
     }
-  });
+  }
 
-  saveBtn.addEventListener('click', async () => {
+  async function save(then: 'coach' | 'edit'): Promise<void> {
     try {
-      const p = buildPack();
+      const p = buildPack(await keepVideo());
       await savePack(p);
       chooseActive(p.id);
-      toast(`Saved “${p.name}”. Opening the coach.`);
-      location.hash = '#/coach';
+      toast(`Saved “${p.name}”${p.source.mediaId ? ' with its video' : ''}. Opening the ${then === 'coach' ? 'coach' : 'editor'}.`);
+      location.hash = then === 'coach' ? '#/coach' : `#/edit?id=${encodeURIComponent(p.id)}`;
     } catch (e) {
       toast(`Could not save: ${(e as Error).message}`, 'err');
     }
-  });
+  }
+  editBtn.addEventListener('click', () => void save('edit'));
+  saveBtn.addEventListener('click', () => void save('coach'));
   dlBtn.addEventListener('click', () => {
     const p = buildPack();
     download(`${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.mimic.json`, JSON.stringify(p));
@@ -493,7 +656,7 @@ export function mount(root: HTMLElement): () => void {
       }
     }
     const si = stepAt(playhead);
-    const hint = src.url && !busy ? (video.paused ? ' · CLICK TO PLAY' : ' · CLICK TO PAUSE') : '';
+    const hint = src.url && !busy ? (video.paused ? ' · CLICK TO PLAY · M MARKS' : ' · CLICK TO PAUSE · M MARKS') : '';
     hud.lastElementChild!.textContent = `T ${fmtTime(playhead)}${si >= 0 ? ` · STEP ${si + 1}` : ''}${hint}`;
   }
 
@@ -511,6 +674,7 @@ export function mount(root: HTMLElement): () => void {
     const bottom = H - 22 * dpr;
     const dur = src?.duration || (frames.length ? frames[frames.length - 1].t : 0) || 1;
     const X = (t: number) => (t / dur) * W;
+    const view = { w: W, h: H, dpr, mirror: false };
     // axis ticks
     ctx.strokeStyle = 'rgba(205,225,248,0.35)';
     ctx.fillStyle = 'rgba(205,225,248,0.55)';
@@ -541,7 +705,7 @@ export function mount(root: HTMLElement): () => void {
       ctx.moveTo(Math.round(x0) + 0.5, top);
       ctx.lineTo(Math.round(x0) + 0.5, bottom);
       ctx.stroke();
-      tag(ctx, { w: W, h: H, dpr, mirror: false }, x0 + 4 * dpr, top + 12 * dpr, String(i + 1).padStart(2, '0'), COLORS.expert, 9);
+      tag(ctx, view, x0 + 4 * dpr, top + 12 * dpr, String(i + 1).padStart(2, '0'), COLORS.expert, 9);
     });
     // energy curve
     if (seg && seg.energy.length) {
@@ -559,15 +723,17 @@ export function mount(root: HTMLElement): () => void {
         else ctx.moveTo(x, Y(e[i]));
       }
       ctx.stroke();
-      ctx.strokeStyle = COLORS.attn;
-      ctx.setLineDash([4 * dpr, 4 * dpr]);
-      ctx.lineWidth = 1 * dpr;
-      ctx.beginPath();
-      ctx.moveTo(0, Y(seg.threshold));
-      ctx.lineTo(W, Y(seg.threshold));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      tag(ctx, { w: W, h: H, dpr, mirror: false }, W - 90 * dpr, Y(seg.threshold) - 4 * dpr, `θ ${seg.threshold.toFixed(2)} pu/s`, COLORS.attn, 9);
+      if (Number.isFinite(seg.threshold)) {
+        ctx.strokeStyle = COLORS.attn;
+        ctx.setLineDash([4 * dpr, 4 * dpr]);
+        ctx.lineWidth = 1 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(0, Y(seg.threshold));
+        ctx.lineTo(W, Y(seg.threshold));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        tag(ctx, view, W - 90 * dpr, Y(seg.threshold) - 4 * dpr, `θ ${seg.threshold.toFixed(2)} pu/s`, COLORS.attn, 9);
+      }
     } else if (busy && frames.length) {
       ctx.fillStyle = 'rgba(95,208,255,0.25)';
       ctx.fillRect(0, top, X(frames[frames.length - 1].t), bottom - top);
@@ -575,6 +741,38 @@ export function mount(root: HTMLElement): () => void {
       ctx.fillStyle = 'rgba(205,225,248,0.45)';
       ctx.font = `${11 * dpr}px ${MONO}`;
       ctx.fillText('— no landmarks yet —', 12 * dpr, (top + bottom) / 2);
+    }
+    // scene cuts: a double rule through the whole band
+    for (const c of cuts) {
+      const x = Math.round(X(frames[c]?.t ?? c / fps));
+      ctx.strokeStyle = COLORS.bad;
+      ctx.lineWidth = 1 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(x - 1.5 * dpr, top);
+      ctx.lineTo(x - 1.5 * dpr, bottom);
+      ctx.moveTo(x + 1.5 * dpr, top);
+      ctx.lineTo(x + 1.5 * dpr, bottom);
+      ctx.stroke();
+      // label on the right of the rule, or on its left near the end of the timeline
+      tag(ctx, view, x + 34 * dpr > W ? x - 30 * dpr : x + 5 * dpr, bottom - 6 * dpr, 'CUT', COLORS.bad, 8);
+    }
+    // the author's marks: amber flags on top
+    for (const m of marks) {
+      const x = Math.round(X(frames[m]?.t ?? m / fps)) + 0.5;
+      ctx.strokeStyle = COLORS.attn;
+      ctx.fillStyle = COLORS.attn;
+      ctx.lineWidth = 1 * dpr;
+      ctx.setLineDash([2 * dpr, 2 * dpr]);
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x + 7 * dpr, top + 4 * dpr);
+      ctx.lineTo(x, top + 8 * dpr);
+      ctx.fill();
     }
     // playhead
     if (src) {
@@ -622,7 +820,22 @@ export function mount(root: HTMLElement): () => void {
     }
   });
 
-  // live redraw while the video plays (space toggles playback when the stage is focused)
+  // M marks a step boundary at the playhead (while playing or paused); Space plays/pauses
+  const onKey = (e: KeyboardEvent) => {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      addMark();
+    } else if (e.key === ' ' && src?.url && !busy && (tag !== 'BUTTON' || e.target === stage)) {
+      e.preventDefault();
+      if (video.paused) void video.play();
+      else video.pause();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+
+  // live redraw while the video plays
   const loop = () => {
     if (src?.url && !video.paused && !busy) {
       playhead = video.currentTime;
@@ -637,7 +850,11 @@ export function mount(root: HTMLElement): () => void {
     else video.pause();
     drawAll();
   });
-  video.addEventListener('pause', () => drawAll());
+  video.addEventListener('pause', () => {
+    playhead = video.currentTime;
+    renderSteps();
+    drawAll();
+  });
 
   const onResize = () => drawAll();
   window.addEventListener('resize', onResize);
@@ -647,9 +864,14 @@ export function mount(root: HTMLElement): () => void {
     abort = true;
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('keydown', onKey);
     video.pause();
     if (src?.url) URL.revokeObjectURL(src.url);
     tracker?.close();
     tracker = null;
   };
+}
+
+function mb(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

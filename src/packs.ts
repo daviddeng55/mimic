@@ -1,8 +1,9 @@
 /** Skill-pack library: the built-in synthetic demo plus packs the user extracted or imported. */
 import { expertFixture } from './core/fixture';
-import { compactFrames } from './core/skillpack';
+import { compactFrames, uid } from './core/skillpack';
 import type { SkillPack } from './core/types';
-import { getActivePackId, getPack, listPacks, setActivePackId } from './store/db';
+import { getActivePackId, getPack, listPacks, savePack, setActivePackId } from './store/db';
+import { keepVideo, readPackFile } from './store/packFile';
 
 let demo: SkillPack | null = null;
 
@@ -62,6 +63,19 @@ export async function activePack(): Promise<SkillPack> {
     }
   }
   return demoPack();
+}
+
+/** Imports a `.mimic.json` or `.mimic.zip` and saves it, with its video when the file has one. */
+export async function importPack(f: Blob): Promise<{ pack: SkillPack; withVideo: boolean }> {
+  const { pack, video } = await readPackFile(f);
+  // never overwrite a built-in or an existing pack silently
+  if (isBuiltIn(pack.id) || (await getPack(pack.id))) {
+    pack.id = uid();
+    pack.name = `${pack.name} (copy)`;
+  }
+  if (video) pack.source.mediaId = await keepVideo(pack, video);
+  await savePack(pack);
+  return { pack, withVideo: !!video };
 }
 
 export function chooseActive(id: string): void {

@@ -160,3 +160,75 @@ the first minute obvious to a newcomer.
 - [x] **V7 Onboarding + demo** — first-run flow, sample data, DEMO.md
 - [x] **R1–R3 Review passes** — bugs, UX, design → REVIEW.md
 - [x] **V8 README** — run, what works, what's left, what needs a real human
+
+---
+
+# v3 — the core loop on real footage
+
+v2 made Mimic broad. v3 makes the two features everything else depends on — **learning a skill
+from one video** and **coaching someone through it** — work well on a real tutorial, not just on
+synthetic hands. It was planned after running a real, freely licensed tutorial through the app
+(*Square knot suture technique with two hands*, CC BY 3.0, Wikimedia Commons; 48 s, 854×480):
+
+- The matcher holds up on real hands. The tutorial fed back in as a webcam scores 81–99 per step
+  (93 total), handedness is detected correctly, and the coach runs at 24–30 fps.
+- **Step splitting does not.** The expert never pauses cleanly, so pause detection cut the knot
+  into 9 uneven pieces (0.8 s to 7 s). There is also a title card, a caption overlay and a cut to
+  a one-hand close-up at the end. An author has to fix all of this by hand.
+- **The coach grades more than it teaches.** A learner sees a cyan skeleton but never the
+  expert's real hands or the rope. The ghost only moves when the learner does, so it can't show
+  someone who is stuck what comes next. Tips are words; nothing on screen points at the finger
+  that is wrong. After a rep there is a number, but no "what to fix" or "practise this step".
+
+## v3 features
+
+1. **Steps that make sense on real tutorials.** Split by a target **step count** (the deepest,
+   best-spaced motion valleys, chosen by dynamic programming), or **mark steps while the video
+   plays** (each mark snaps to the nearest motion valley). Pause detection stays as *Auto*.
+   **Scene cuts** are detected from the image during extraction; steps never span a cut, and the
+   cuts are shown on the timeline. Each step reports its **hand coverage** and flags steps that
+   are probably not part of the skill (one hand only, or no motion).
+2. **The expert's own video in the coach.** The tutorial video is kept with the pack
+   (IndexedDB, local) and shared by its copies. The coach plays the current step's clip in the
+   side panel, looped, at 1× or ½×, with the expert's skeleton on top. **Watch** (key W) plays
+   the step large on the stage. A pack can be exported **with its video** as a `.zip` and
+   imported back.
+3. **Guided pace.** In *Guided* mode each step opens with a short **watch → your turn** countdown.
+   *Flow* mode keeps v2's continuous rep. When the learner stalls, the **ghost runs ahead** and
+   previews the rest of the step, marked NEXT, then returns to the learner.
+4. **Finger-level feedback on the stage.** Each of the learner's fingers is tinted by how far
+   it is from the expert (white → amber → red). The worst finger gets a callout with a direction
+   (for example `L INDEX · BEND +30°`). Thresholds are set from real tracking noise.
+5. **Debrief and drill.** After a rep: each step's main issue (the tip that fired most),
+   comparison with the learner's best, and **Practise step N** for the weakest step. Drill mode
+   loops one step until it passes three times in a row.
+6. **Real-footage tests.** Landmark fixtures extracted from the CC BY tutorial (the expert; a
+   mirrored, zoomed, 1.15× faster copy; the one-hand technique) back unit tests for
+   segmentation, scoring, handedness and finger feedback on real MediaPipe output.
+
+## v3 success criteria
+
+| # | Criterion | How it is measured |
+|---|-----------|--------------------|
+| X1 | Count split | Real tutorial, 5 steps: boundaries land in motion valleys, no step < 1.5 s, no step spans the cut; synthetic fixture with known pauses: every boundary within ±0.5 s |
+| X2 | Marked split | Marks up to 0.6 s off a valley snap to it; steps stay ordered and ≥ 2 frames |
+| X3 | Cuts | The real tutorial's cut (44 s) is found and the title fade (5 s) is not a step; no false cuts elsewhere in it |
+| V1 | Video with pack | Saved, shared by duplicates, deleted with the last pack that uses it; zip round-trip restores pack and video |
+| V2 | Clip playback | The coach's clip stays inside the step's time range (±1 frame) at 1× and ½× |
+| G1 | Guided pace | Watch phases do not count towards a step's timeout or score; the demo learner pauses with them |
+| G2 | Ghost preview | After 1.2 s without progress the ghost advances ahead of the learner and comes back |
+| F1 | Finger feedback | Real self-match: ≥ 90 % of finger readings white (under threshold); one finger curled 45° the wrong way is the one called out, in the right direction |
+| D1 | Debrief | The top issue per step is the most frequent tip of that step; drill counts passes and resets on a fail |
+| R1 | Real scoring | Mirrored + zoomed + faster copy of the tutorial: auto picks left, total ≥ 80; one-hand technique scores at least 15 points lower |
+
+## v3 milestones
+
+- [x] **W0 Plan** — this section; real-footage harness (headless Chrome + fake camera)
+- [x] **W1 Step splitting** — count split, marks, cut detection, coverage flags, tests (X1–X3)
+- [x] **W2 Expert video** — media store, clip panel, Watch on stage, zip export/import, tests (V1–V2)
+- [ ] **W3 Finger feedback** — engine finger errors, tinted skeleton, callout, tests (F1)
+- [ ] **W4 Guided pace + ghost preview** — watch/countdown phases, ghost preview, tests (G1–G2)
+- [ ] **W5 Debrief + drill** — per-step issues, best comparison, drill loop, tests (D1)
+- [ ] **W6 Real-footage tests** — fixtures + attribution, scoring/handedness on real data (R1)
+- [ ] **W7 Review passes** — bugs, UX, design → REVIEW.md
+- [ ] **W8 README** — what changed, measured results, what still needs a human

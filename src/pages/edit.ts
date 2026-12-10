@@ -7,10 +7,11 @@ import { FIXTURE_ASPECT } from '../core/fixture';
 import { addAngleStep, DEFAULT_C50, DEFAULT_PASS, deleteStep, mergeNext, moveBoundary, moveStep, setCheckKind, splitStep, toleranceWord, validateSteps } from '../core/packEdit';
 import { motionEnergy } from '../core/segment';
 import { compactFrames, PackError, packAspect, parsePack, uid } from '../core/skillpack';
+import { exportPack, keepVideo, readPackFile, type PackVideo } from '../store/packFile';
 import type { SkillPack, Step } from '../core/types';
 import { activePack, allPacks, chooseActive, isBuiltIn } from '../packs';
 import { getPack, savePack } from '../store/db';
-import { download, fmtTime, h, segButtons, toast } from '../ui/dom';
+import { downloadBlob, fmtTime, h, segButtons, toast } from '../ui/dom';
 import { COLORS, drawGrid, drawRulers, drawHand, fitCanvas, MONO, tag } from '../ui/draw';
 import { drawBendTarget } from '../ui/drawAngle';
 
@@ -19,10 +20,6 @@ const DRAFT_KEY = 'mimic.editDraft';
 
 function clone(p: SkillPack): SkillPack {
   return JSON.parse(JSON.stringify(p)) as SkillPack;
-}
-
-function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'skill';
 }
 
 export async function mount(root: HTMLElement): Promise<() => void> {
@@ -42,9 +39,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   // ---------------------------------------------------------------- elements
   const packSel = h('select', { 'aria-label': 'Pack to edit' });
   const dupBtn = h('button', { class: 'btn' }, 'Duplicate');
-  const importIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
-  const importBtn = h('button', { class: 'btn' }, 'Import JSON');
-  const exportBtn = h('button', { class: 'btn' }, 'Export JSON');
+  const importIn = h('input', { type: 'file', accept: 'application/json,.json,application/zip,.zip', hidden: true });
+  const importBtn = h('button', { class: 'btn', title: 'Open a .mimic.json, or a .mimic.zip with its video' }, 'Import…');
+  const exportBtn = h('button', { class: 'btn', title: 'Download this pack (with its video as a .zip, when this device has the video)' }, 'Export');
+  /** the video of an imported zip, stored when the pack is saved (so an unsaved import leaves nothing behind) */
+  let pendingVideo: { id: string; video: PackVideo } | null = null;
   const saveBtn = h('button', { class: 'btn primary' }, 'Save');
   const coachBtn = h('a', { class: 'btn', href: '#/coach' }, 'Coach with it');
   const statusChip = h('span', { class: 'chip' }, '');
@@ -387,23 +386,37 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     importIn.value = '';
     if (!f) return;
     try {
-      const next = parsePack(JSON.parse(await f.text()) as unknown);
+      const { pack: next, video } = await readPackFile(f);
       if (isBuiltIn(next.id) || (await getPack(next.id))) {
         next.id = uid();
         next.name = `${next.name} (copy)`;
       }
+      pendingVideo = null;
+      if (video) {
+        next.source.mediaId = next.source.mediaId ?? uid('media');
+        pendingVideo = { id: next.source.mediaId, video };
+      }
       load(next, false);
       saved = '';
       void fillPacks();
-      toast(`Imported “${next.name}”: review it, then Save.`);
+      toast(`Imported “${next.name}”${video ? ' with its video' : ''}: review it, then Save.`);
     } catch (e) {
       toast(e instanceof PackError ? e.message : `Could not read that file: ${(e as Error).message}`, 'err', 6000);
     }
   });
 
-  exportBtn.addEventListener('click', () => {
+  exportBtn.addEventListener('click', async () => {
     const out: SkillPack = { ...p, version: 2, frames: compactFrames(p.frames) };
-    download(`${slug(p.name)}.mimic.json`, JSON.stringify(out));
+    exportBtn.disabled = true;
+    try {
+      const x = await exportPack(out);
+      downloadBlob(x.name, x.blob);
+      if (x.withVideo) toast(`Exported with its video (${(x.blob.size / 1048576).toFixed(1)} MB zip).`);
+    } catch (e) {
+      toast(`Could not export: ${(e as Error).message}`, 'err', 6000);
+    } finally {
+      exportBtn.disabled = false;
+    }
   });
 
   saveBtn.addEventListener('click', async () => {
@@ -415,6 +428,10 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       p.steps = p.steps.map((s, i) => ({ ...s, index: i, label: s.label.trim() || `Step ${i + 1}` }));
       const clean = parsePack(JSON.parse(JSON.stringify(p)));
       clean.id = p.id;
+      if (pendingVideo && clean.source.mediaId === pendingVideo.id) {
+        clean.source.mediaId = await keepVideo(clean, pendingVideo.video);
+        pendingVideo = null;
+      }
       await savePack(clean);
       p = clean;
       saved = JSON.stringify(p);

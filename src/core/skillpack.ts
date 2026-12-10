@@ -7,16 +7,23 @@ export function uid(prefix = 'pack'): string {
   return `${prefix}-${Date.now().toString(36)}-${r}`;
 }
 
-/** Default labels: square-knot names when there are exactly five steps. */
-export function defaultLabel(i: number, count: number): { label: string; tip?: string } {
-  if (count === SQUARE_KNOT_LABELS.length) return { label: SQUARE_KNOT_LABELS[i], tip: SQUARE_KNOT_TIPS[i] };
+/**
+ * Default labels: "Step n", or the square-knot names for the synthetic square-knot sample when
+ * it splits into its five steps (a real tutorial never gets them: five is also the default count).
+ */
+export function defaultLabel(i: number, count: number, squareKnot = false): { label: string; tip?: string } {
+  if (squareKnot && count === SQUARE_KNOT_LABELS.length) return { label: SQUARE_KNOT_LABELS[i], tip: SQUARE_KNOT_TIPS[i] };
   return { label: `Step ${i + 1}` };
 }
 
-export function stepsFromSegments(segs: readonly Segment[], keep?: readonly Step[]): Step[] {
+/**
+ * Steps for new segments. `keep` carries the author's labels and tips over to a re-split with the
+ * same number of steps.
+ */
+export function stepsFromSegments(segs: readonly Segment[], keep?: readonly Step[], opts: { squareKnot?: boolean } = {}): Step[] {
   return segs.map((s, i) => {
     const prev = keep?.[i];
-    const d = defaultLabel(i, segs.length);
+    const d = defaultLabel(i, segs.length, opts.squareKnot);
     return { index: i, start: s.start, end: s.end, label: prev?.label ?? d.label, tip: prev?.tip ?? d.tip };
   });
 }
@@ -115,6 +122,8 @@ export function parsePack(json: unknown): SkillPack {
       height: isNum(src.height) && src.height > 0 ? src.height : 720,
       view: src.view === 'pov' ? 'pov' : 'facing',
       synthetic: !!src.synthetic,
+      cuts: Array.isArray(src.cuts) ? [...new Set(src.cuts.filter((c) => isNum(c) && c > 0 && c < n).map((c) => Math.floor(c)))].sort((a, b) => a - b) : undefined,
+      mediaId: typeof src.mediaId === 'string' && /^[\w-]{1,80}$/.test(src.mediaId) ? src.mediaId : undefined,
     },
     fps: p.fps,
     frames,
