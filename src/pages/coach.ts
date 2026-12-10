@@ -21,6 +21,7 @@ import { HandTracking, type TrackResult } from '../core/tracking';
 import type { HandFrame, HandObs, Rep, RepFrame, SkillPack } from '../core/types';
 import { activePack, allPacks, chooseActive, demoPack, ROD_PACK } from '../packs';
 import { TOUR_SEC, TourBar } from '../ui/tour';
+import { ViewEstimator } from '../core/view';
 import { ConsentError, currentLearner, getMedia, getPrefs, hasConsent, listLearners, saveLearner, saveRep, setCalibration, setConsent, setCurrentLearnerId, setPrefs, type Learner, type Prefs } from '../store/db';
 import { uid } from '../core/skillpack';
 import { CalibrationPanel } from '../ui/calibrationPanel';
@@ -57,8 +58,15 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let engine = makeEngine();
   /** what the learner is coached against right now (follows the handedness decision) */
   const P = (): SkillPack => engine.pack;
+  /** camera-angle estimators, kept across reps of one pack from one camera */
+  let views: [ViewEstimator, ViewEstimator] = [new ViewEstimator(), new ViewEstimator()];
+  let viewsFor = '';
   function makeEngine(): HandedCoach {
-    const e = new HandedCoach(base, { handedness: prefs.handedness, prepare: (p) => retargetPack(p, learner.calibration?.bones) });
+    if (viewsFor !== base.id) {
+      viewsFor = base.id;
+      views = [new ViewEstimator(), new ViewEstimator()];
+    }
+    const e = new HandedCoach(base, { handedness: prefs.handedness, prepare: (p) => retargetPack(p, learner.calibration?.bones), views });
     e.tipCtx = { sideWord: (s) => conv.word(s) };
     return e;
   }
@@ -1181,6 +1189,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     mode = 'idle';
     demoRow.hidden = true;
     rodDemo = false;
+    viewsFor = ''; // another source next time: learn its camera afresh
     if (!tourOwns) stopTour();
     sceneCanvas.hidden = true;
     lastBend = null;
@@ -1445,7 +1454,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     }
     const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
     const ungraded = lastUpdate?.graded === false && engine.state === 'active';
-    setText(hudR, `${ungraded ? 'NOT GRADED · TRACKING UNSURE · ' : ''}HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`);
+    // the camera turn the coach has learned and grades through (shown once it is noticeable)
+    const vw = engine.engine.view;
+    const deg = (r: number) => Math.round((r * 180) / Math.PI);
+    const turn = Math.abs(deg(vw.roll)) >= 3 || Math.abs(deg(vw.tilt)) >= 3 ? ` · CAMERA ${deg(vw.roll) ? `ROLL ${-deg(vw.roll)}°` : ''}${deg(vw.roll) && deg(vw.tilt) ? ' ' : ''}${deg(vw.tilt) ? `TILT ${-deg(vw.tilt)}°` : ''}` : '';
+    setText(hudR, `${ungraded ? 'NOT GRADED · TRACKING UNSURE · ' : ''}HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}${turn}`);
     hudR.classList.toggle('warn', ungraded);
     sendPhoneStatus();
   }

@@ -3,6 +3,7 @@
  * learner is on, how far into the step they are (streaming DTW), live and final match %,
  * and when to offer a tip.
  */
+import { ViewEstimator } from './view';
 import { AngleFilter, angleScore, angleTip, type AngleSample } from './angle';
 import { FEAT_DIM, frameDistance, frameFeatures, meanFeatures } from './features';
 import { StreamingDTW, type StreamState } from './dtw';
@@ -75,6 +76,8 @@ export interface CoachConfig {
   gradeMinScore: number;
   /** a hand is needed in a step if the expert shows it in at least this fraction of the step's frames */
   needFrac: number;
+  /** learn the camera's roll/tilt relative to the expert's view and grade as if level (core/view.ts) */
+  view: boolean;
 }
 
 export const DEFAULT_COACH: CoachConfig = {
@@ -107,6 +110,7 @@ export const DEFAULT_COACH: CoachConfig = {
   mistake: DEFAULT_MISTAKE,
   gradeMinScore: 0.6,
   needFrac: 0.8,
+  view: true,
 };
 
 export type CoachEvent =
@@ -176,6 +180,9 @@ export class CoachEngine {
   private ringPos = 0;
   private seenHands = 0;
   private feat = new Float32Array(FEAT_DIM);
+  private rawFeat = new Float32Array(FEAT_DIM);
+  /** the learner camera's turn relative to the expert's, learned while coaching (shared across reps if given) */
+  readonly view: ViewEstimator;
   private prevT = 0;
   private lastIndex = 0;
   private lastProgress = 0;
@@ -214,8 +221,10 @@ export class CoachEngine {
   constructor(
     readonly pack: SkillPack,
     cfg: Partial<CoachConfig> = {},
+    view?: ViewEstimator,
   ) {
     this.cfg = { ...DEFAULT_COACH, c50: pack.scoring?.c50 ?? DEFAULT_C50, ...cfg };
+    this.view = view ?? new ViewEstimator();
     const aspect = packAspect(pack);
     const opts = { aspect, view: pack.source.view };
     this.expert = pack.steps.map((s) => (s.angle ? [] : pack.frames.slice(s.start, s.end).map((f) => frameFeatures(f, opts))));
@@ -412,7 +421,9 @@ export class CoachEngine {
     if (!this.gradable(held)) {
       // tracking too unsure to grade: hold everything where it is (the attempt is still
       // remembered, for naming a mistake once tracking is good again)
-      this.trackAttempt(frameFeatures(held, { aspect, view: 'facing' }, this.feat), t);
+      const fu = frameFeatures(held, { aspect, view: 'facing' }, this.feat);
+      if (this.cfg.view) this.view.apply(fu);
+      this.trackAttempt(fu, t);
       this.ungraded++;
       this.liveCost = NaN;
       if (this.ungraded * dt >= 1.5 && t - this.lastTipAt >= this.cfg.tipCooldownSec) {
@@ -429,7 +440,12 @@ export class CoachEngine {
     this.ungraded = 0;
 
     const f = frameFeatures(held, { aspect, view: 'facing' }, this.feat);
+    if (this.cfg.view) {
+      this.rawFeat.set(f);
+      this.view.apply(f);
+    }
     const st = this.dtw.push(f, t);
+    if (this.cfg.view) this.view.observe(this.rawFeat, this.expert[this.step]?.[st.index], t);
     this.lastIndex = st.index;
     this.lastProgress = st.progress;
 

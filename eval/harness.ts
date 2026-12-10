@@ -12,7 +12,7 @@
 import { Calibrator, type Calibration } from '../src/core/calibration';
 import { gaussian, mulberry32, renderHand, type HandPose } from '../src/core/fixture';
 import { HandedCoach } from '../src/core/handedCoach';
-import { HANDED_OPTIONS } from './overrides';
+import { HANDED_OPTIONS, VIEW } from './overrides';
 import { FAIL_BELOW } from '../src/core/instructor';
 import { retargetPack } from '../src/core/retarget';
 import { HandTracking } from '../src/core/tracking';
@@ -76,6 +76,8 @@ export interface AttemptOutcome {
   handed: 'right' | 'left' | null;
   /** what auto handedness based its choice on */
   decision: import('../src/core/handedCoach').HandedDecision | null;
+  /** the camera turn the coach learned (degrees) */
+  view?: { roll: number; tilt: number };
   steps: StepOutcome[];
   repRight: boolean;
   repPass: boolean;
@@ -129,7 +131,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const tracking = new HandTracking();
   const learner = new SimLearner(skill, spec.plan, spec.human, rand);
   const rest = spec.restOther && skill.hands.length === 1 ? RESTING : null;
-  const camera = new SimCamera(spec.cam, { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
+  const camera = new SimCamera(VIEW ? { ...spec.cam, ...VIEW } : spec.cam, { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
   const finishedAt = spec.plan.map(() => NaN);
   const liveAt = spec.plan.map(() => NaN);
   const diags: string[][] = spec.plan.map(() => []);
@@ -196,6 +198,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
     fps: spec.cam.fps,
     handed: coach.handed,
     decision: coach.decision,
+    view: { roll: Math.round((coach.engine.view.roll * 1800) / Math.PI) / 10, tilt: Math.round((coach.engine.view.tilt * 1800) / Math.PI) / 10 },
     steps,
     repRight: steps.every((s) => s.right),
     repPass: steps.every((s) => s.pass),

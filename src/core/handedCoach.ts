@@ -18,6 +18,7 @@ import { FAIL_BELOW } from './instructor';
 import { mirrorPack } from './skillpack';
 import type { TipContext } from './tips';
 import type { HandFrame, SkillPack, StepResult } from './types';
+import type { ViewEstimator } from './view';
 
 export type Handedness = 'auto' | 'right' | 'left';
 
@@ -30,6 +31,11 @@ export interface HandedOptions {
   decideMinScore?: number;
   /** … and at least this many points more than the other */
   decideMargin?: number;
+  /**
+   * Camera-angle estimators to carry across reps (the camera does not move between reps):
+   * [as recorded, mirrored]. Fresh ones if left out.
+   */
+  views?: [ViewEstimator, ViewEstimator];
 }
 
 type StepEnd = Extract<CoachEvent, { type: 'step-complete' | 'step-timeout' }>;
@@ -59,8 +65,8 @@ export class HandedCoach {
     this.base = base;
     this.mode = opts.handedness;
     const prep = opts.prepare ?? ((p: SkillPack) => p);
-    const asRecorded = () => new CoachEngine(prep(base), opts.cfg);
-    const mirrored = () => new CoachEngine(prep(mirrorPack(base)), opts.cfg);
+    const asRecorded = () => new CoachEngine(prep(base), opts.cfg, opts.views?.[0]);
+    const mirrored = () => new CoachEngine(prep(mirrorPack(base)), opts.cfg, opts.views?.[1]);
     this.decideMin = opts.decideMinScore ?? FAIL_BELOW;
     this.decideMargin = opts.decideMargin ?? 20;
     if (this.mode === 'auto') {

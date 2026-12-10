@@ -36,4 +36,19 @@ describe('live grading (eval slice)', () => {
     expect(d.precision).toBeGreaterThanOrEqual(MIN_DIAG_PRECISION);
     expect(d.falseAlarmRate).toBeLessThanOrEqual(0.03);
   }, 60_000);
+
+  it('grades through a turned camera (12° roll, 15° tilt) with ≥ 93 % accuracy', () => {
+    const packs = new Map(
+      EXPERTS.dev.map((e) => [
+        e.id,
+        buildExpertPack(e, () => {
+          const p = expertFixture().pack;
+          return { ...p, frames: compactFrames(p.frames) };
+        }).pack,
+      ]),
+    );
+    const deg = Math.PI / 180;
+    const res = buildEvalSet('dev', 10).map((a) => runAttempt({ ...a, cam: { ...a.cam, roll: 12 * deg, tilt: 15 * deg } }, packs.get(a.expert)!));
+    expect(computeMetrics(res).accuracy).toBeGreaterThanOrEqual(0.93);
+  }, 60_000);
 });

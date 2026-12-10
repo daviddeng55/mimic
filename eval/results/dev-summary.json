@@ -12,11 +12,11 @@
  "falsePass": 0.014669926650366748,
  "falseFail": 0.0012642225031605564,
  "repAccuracy": 1,
- "firstTry": 0.9962073324905183,
- "latencyMedian": -0.19999767387285416,
+ "firstTry": 0.988621997471555,
+ "latencyMedian": -0.1998208595855786,
  "latencyP90": 0,
- "meanRight": 92.55398230088495,
- "meanWrong": 55.54987775061126,
+ "meanRight": 91.8582806573957,
+ "meanWrong": 56.13300733496335,
  "byKind": {
   "right": {
    "n": 791,
@@ -92,7 +92,7 @@
   },
   "calibrated": {
    "n": 600,
-   "correct": 594
+   "correct": 595
   },
   "expert: knot-shipped": {
    "n": 200,
@@ -116,7 +116,7 @@
   },
   "16:9 camera": {
    "n": 445,
-   "correct": 443
+   "correct": 442
   },
   "24 fps": {
    "n": 260,
@@ -124,11 +124,11 @@
   },
   "not calibrated": {
    "n": 600,
-   "correct": 599
+   "correct": 598
   },
   "4:3 camera": {
    "n": 500,
-   "correct": 495
+   "correct": 496
   },
   "≤ 20 fps": {
    "n": 370,
@@ -144,11 +144,11 @@
   },
   "expert: signs-a": {
    "n": 200,
-   "correct": 199
+   "correct": 200
   },
   "expert: signs-b": {
    "n": 200,
-   "correct": 194
+   "correct": 193
   },
   "expert: wrap-a": {
    "n": 200,
