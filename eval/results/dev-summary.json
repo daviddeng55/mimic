@@ -3,24 +3,24 @@
  "steps": 1200,
  "right": 705,
  "wrong": 495,
- "tp": 686,
- "fn": 19,
+ "tp": 697,
+ "fn": 8,
  "tn": 354,
  "fp": 141,
- "accuracy": 0.8666666666666667,
- "balanced": 0.844100580270793,
+ "accuracy": 0.8758333333333334,
+ "balanced": 0.8519019987105093,
  "falsePass": 0.28484848484848485,
- "falseFail": 0.02695035460992908,
- "repAccuracy": 0.8958333333333334,
- "firstTry": 0.9716312056737588,
+ "falseFail": 0.011347517730496455,
+ "repAccuracy": 0.9083333333333333,
+ "firstTry": 0.9886524822695035,
  "latencyMedian": -0.2686194768101746,
- "latencyP90": -0.08517299208449103,
- "meanRight": 91.82978723404251,
- "meanWrong": 65.8571717171717,
+ "latencyP90": -0.08899200603948731,
+ "meanRight": 92.78964539007089,
+ "meanWrong": 65.99959595959592,
  "byKind": {
   "right": {
    "n": 705,
-   "correct": 686
+   "correct": 697
   },
   "skip": {
    "n": 51,
@@ -70,7 +70,7 @@
  "bySkill": {
   "square-knot": {
    "n": 400,
-   "correct": 356
+   "correct": 367
   },
   "hand-signs": {
    "n": 400,
@@ -84,19 +84,19 @@
  "byCondition": {
   "profile: clean": {
    "n": 400,
-   "correct": 394
+   "correct": 400
   },
   "right-handed": {
    "n": 1055,
-   "correct": 910
+   "correct": 918
   },
   "calibrated": {
    "n": 630,
-   "correct": 548
+   "correct": 550
   },
   "expert: knot-shipped": {
    "n": 200,
-   "correct": 186
+   "correct": 191
   },
   "portrait camera": {
    "n": 285,
@@ -104,19 +104,19 @@
   },
   "30 fps": {
    "n": 655,
-   "correct": 568
+   "correct": 573
   },
   "profile: mixed": {
    "n": 510,
-   "correct": 432
+   "correct": 437
   },
   "expert: knot-b": {
    "n": 200,
-   "correct": 170
+   "correct": 176
   },
   "16:9 camera": {
    "n": 480,
-   "correct": 407
+   "correct": 412
   },
   "24 fps": {
    "n": 145,
@@ -124,15 +124,15 @@
   },
   "not calibrated": {
    "n": 570,
-   "correct": 492
+   "correct": 501
   },
   "4:3 camera": {
    "n": 435,
-   "correct": 380
+   "correct": 386
   },
   "≤ 20 fps": {
    "n": 400,
-   "correct": 345
+   "correct": 351
   },
   "profile: all-wrong": {
    "n": 290,
@@ -140,7 +140,7 @@
   },
   "left-handed": {
    "n": 145,
-   "correct": 130
+   "correct": 133
   },
   "expert: signs-a": {
    "n": 200,

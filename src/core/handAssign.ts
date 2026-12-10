@@ -20,10 +20,22 @@ function wristDist(a: number[], b: number[]): number {
 export class HandSideStabilizer {
   private prev: Partial<Record<Side, number[]>> = {};
   private prevAge: Record<Side, number> = { Left: 0, Right: 0 };
+  /** consecutive frames in which continuity overrode two distinct labels */
+  private overrides = 0;
+
+  /**
+   * @param maxOverride how many frames in a row continuity may overrule two distinct labels.
+   *   MediaPipe's handedness flips for a frame or three while the hands cross; continuity
+   *   bridges that. A disagreement that lasts longer means continuity itself went wrong (a flip
+   *   was accepted while the wrists were close, and the hands then moved apart): without this
+   *   limit the swap would last until the end of the rep.
+   */
+  constructor(private readonly maxOverride = 5) {}
 
   reset(): void {
     this.prev = {};
     this.prevAge = { Left: 0, Right: 0 };
+    this.overrides = 0;
   }
 
   assign(raw: readonly RawHand[]): HandObs[] {
@@ -35,14 +47,19 @@ export class HandSideStabilizer {
       const [a, b] = hands;
       if (a.side !== b.side) {
         out = hands.map((h) => ({ ...h }));
-        // labels disagree with continuity in a clear-cut way → trust continuity
+        // labels disagree with continuity in a clear-cut way → trust continuity, for a short while
+        let overrode = false;
         if (pL && pR) {
           const ha = a.side === 'Left' ? a : b;
           const hb = a.side === 'Left' ? b : a;
           const keep = wristDist(ha.lm, pL) + wristDist(hb.lm, pR);
           const swap = wristDist(ha.lm, pR) + wristDist(hb.lm, pL);
-          if (swap < keep * 0.5) out = [{ ...ha, side: 'Right' }, { ...hb, side: 'Left' }];
+          if (swap < keep * 0.5 && this.overrides < this.maxOverride) {
+            out = [{ ...ha, side: 'Right' }, { ...hb, side: 'Left' }];
+            overrode = true;
+          }
         }
+        this.overrides = overrode ? this.overrides + 1 : 0;
       } else if (pL && pR) {
         const keep = wristDist(a.lm, this.prev[a.side]!) + wristDist(b.lm, this.prev[other(a.side)]!);
         const swap = wristDist(a.lm, this.prev[other(a.side)]!) + wristDist(b.lm, this.prev[a.side]!);

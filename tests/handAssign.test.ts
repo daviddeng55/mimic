@@ -32,6 +32,16 @@ describe('HandSideStabilizer', () => {
     expect(out.find((h) => h.side === 'Right')!.lm[0]).toBe(0.3);
   });
 
+  it('does not lock in a swap: labels win when they keep disagreeing with continuity', () => {
+    const s = new HandSideStabilizer();
+    s.assign([hand('Right', 0.3), hand('Left', 0.7)]);
+    // a flip accepted while the hands were close, then the hands move apart with correct labels
+    s.assign([hand('Left', 0.49), hand('Right', 0.51)]);
+    let out = s.assign([hand('Right', 0.45), hand('Left', 0.55)]);
+    for (let i = 0; i < 10; i++) out = s.assign([hand('Right', 0.4 - i * 0.01), hand('Left', 0.6 + i * 0.01)]);
+    expect(out.find((h) => h.side === 'Right')!.lm[0]).toBeLessThan(0.5);
+  });
+
   it('keeps at most two hands', () => {
     const s = new HandSideStabilizer();
     expect(s.assign([hand('Right', 0.1), hand('Left', 0.5), hand('Left', 0.9, 0.2)])).toHaveLength(2);
