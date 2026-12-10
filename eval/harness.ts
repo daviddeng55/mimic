@@ -12,6 +12,7 @@
 import { Calibrator, type Calibration } from '../src/core/calibration';
 import { gaussian, mulberry32, renderHand, type HandPose } from '../src/core/fixture';
 import { HandedCoach } from '../src/core/handedCoach';
+import { HANDED_OPTIONS } from './overrides';
 import { FAIL_BELOW } from '../src/core/instructor';
 import { retargetPack } from '../src/core/retarget';
 import { HandTracking } from '../src/core/tracking';
@@ -67,6 +68,8 @@ export interface AttemptOutcome {
   aspect: number;
   fps: number;
   handed: 'right' | 'left' | null;
+  /** what auto handedness based its choice on */
+  decision: import('../src/core/handedCoach').HandedDecision | null;
   steps: StepOutcome[];
   repRight: boolean;
   repPass: boolean;
@@ -113,7 +116,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const rand = mulberry32(spec.seed);
   const skill = skillById(spec.skill);
   const cal = spec.calibrated ? simulateCalibration(spec, mulberry32(spec.seed ^ 0x5bd1e995)) : null;
-  const coach = new HandedCoach(pack, { handedness: 'auto', prepare: (p) => retargetPack(p, cal?.bones) });
+  const coach = new HandedCoach(pack, { handedness: 'auto', prepare: (p) => retargetPack(p, cal?.bones), ...HANDED_OPTIONS });
   const tracking = new HandTracking();
   const learner = new SimLearner(skill, spec.plan, spec.human, rand);
   const rest = spec.restOther && skill.hands.length === 1 ? RESTING : null;
@@ -173,6 +176,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
     aspect: spec.cam.aspect,
     fps: spec.cam.fps,
     handed: coach.handed,
+    decision: coach.decision,
     steps,
     repRight: steps.every((s) => s.right),
     repPass: steps.every((s) => s.pass),

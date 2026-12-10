@@ -37,6 +37,24 @@ it.skipIf(!process.env.EVAL_ANALYZE)('analyze', () => {
   rows.push(`right completed scores: ${hist(steps.filter((s) => s.right && s.completed).map((s) => s.score))}`);
   rows.push(`wrong completed scores: ${hist(steps.filter((s) => !s.right && s.completed).map((s) => s.score))}`);
   rows.push(`right timed out: ${steps.filter((s) => s.right && !s.completed).length}, wrong completed: ${steps.filter((s) => !s.right && s.completed).length}/${steps.filter((s) => !s.right).length}`);
+  // handedness: the decision evidence for right and wrong choices
+  const dec = res.filter((a) => a.decision);
+  const ok = (a: (typeof res)[number]) => (a.handed === 'left') === a.mirror;
+  const fmt = (a: (typeof res)[number]) => {
+    const d = a.decision!;
+    const truth = a.mirror ? 1 : 0;
+    const at = d.step < 0 ? 'totals' : `step ${d.step + 1} ${a.steps[d.step].kind}`;
+    return `${a.id}(${a.steps.map((x) => x.kind).join(',')}) ${at} t=${d.t.toFixed(1)} true=${d.scores[truth].toFixed(0)} other=${d.scores[1 - truth].toFixed(0)}`;
+  };
+  rows.push(`decisions wrong: ${dec.filter((a) => !ok(a)).map(fmt).join(' | ')}`);
+  const margins = dec.filter(ok).map((a) => a.decision!.scores[a.mirror ? 1 : 0] - a.decision!.scores[a.mirror ? 0 : 1]);
+  rows.push(`right decisions margin (true − other): ${hist(margins.map((m) => Math.max(0, Math.min(99, m + 50))))} (shifted +50)`);
+  const winners = dec.filter(ok).map((a) => Math.max(...a.decision!.scores));
+  rows.push(`right decisions winning score: ${hist(winners)}`);
+  rows.push(`left-handers' decisions: ${dec.filter((a) => a.mirror).map((a) => `${a.decision!.step < 0 ? 'T' : a.decision!.step + 1}:${(a.decision!.scores[1] - a.decision!.scores[0]).toFixed(0)}${ok(a) ? '' : '✗'}`).join(' ')}`);
+  rows.push(`right-handers' decisions for left: ${dec.filter((a) => !a.mirror && a.handed === 'left').map((a) => `${a.decision!.step < 0 ? 'T' : a.decision!.step + 1}:${(a.decision!.scores[1] - a.decision!.scores[0]).toFixed(0)}`).join(' ')}`);
+  rows.push(`decided at step: ${JSON.stringify(Object.fromEntries([-1, 0, 1, 2, 3, 4].map((k) => [k, dec.filter((a) => a.decision!.step === k).length])))}`);
+  rows.push(`right decisions with a wrong step 1, margin: ${dec.filter((a) => ok(a) && a.steps[0].kind !== 'right').map((a) => (a.decision!.scores[a.mirror ? 1 : 0] - a.decision!.scores[a.mirror ? 0 : 1]).toFixed(0)).join(' ')}`);
   rows.push(`right completed live@end: ${hist(steps.filter((s) => s.right && s.completed).map((s) => s.liveAtEnd))}`);
   rows.push(`wrong completed live@end: ${hist(steps.filter((s) => !s.right && s.completed).map((s) => s.liveAtEnd))}`);
   rows.push(`false-pass live@end: ${hist(steps.filter((s) => !s.right && s.pass).map((s) => s.liveAtEnd))}`);

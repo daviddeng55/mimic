@@ -3,32 +3,32 @@
  "steps": 1200,
  "right": 705,
  "wrong": 495,
- "tp": 690,
- "fn": 15,
- "tn": 479,
- "fp": 16,
- "accuracy": 0.9741666666666666,
- "balanced": 0.9732000859660435,
- "falsePass": 0.03232323232323232,
- "falseFail": 0.02127659574468085,
+ "tp": 697,
+ "fn": 8,
+ "tn": 476,
+ "fp": 19,
+ "accuracy": 0.9775,
+ "balanced": 0.9751343219428326,
+ "falsePass": 0.03838383838383838,
+ "falseFail": 0.011347517730496455,
  "repAccuracy": 0.9833333333333333,
- "firstTry": 0.9787234042553191,
+ "firstTry": 0.9886524822695035,
  "latencyMedian": -0.21750632426570427,
- "latencyP90": -0.05293499067995544,
- "meanRight": 91.15177304964537,
- "meanWrong": 59.905454545454525,
+ "latencyP90": -0.050003750099718136,
+ "meanRight": 91.67659574468084,
+ "meanWrong": 60.67939393939391,
  "byKind": {
   "right": {
    "n": 705,
-   "correct": 690
+   "correct": 697
   },
   "skip": {
    "n": 51,
-   "correct": 41
+   "correct": 40
   },
   "half": {
    "n": 22,
-   "correct": 22
+   "correct": 21
   },
   "static": {
    "n": 77,
@@ -40,7 +40,7 @@
   },
   "repeat-prev": {
    "n": 64,
-   "correct": 64
+   "correct": 63
   },
   "open-hand": {
    "n": 71,
@@ -70,7 +70,7 @@
  "bySkill": {
   "square-knot": {
    "n": 400,
-   "correct": 386
+   "correct": 390
   },
   "hand-signs": {
    "n": 400,
@@ -88,7 +88,7 @@
   },
   "right-handed": {
    "n": 1055,
-   "correct": 1025
+   "correct": 1029
   },
   "calibrated": {
    "n": 630,
@@ -96,47 +96,47 @@
   },
   "expert: knot-shipped": {
    "n": 200,
-   "correct": 198
+   "correct": 197
   },
   "portrait camera": {
    "n": 285,
-   "correct": 281
+   "correct": 280
   },
   "30 fps": {
    "n": 655,
-   "correct": 642
+   "correct": 641
   },
   "profile: mixed": {
    "n": 510,
-   "correct": 492
+   "correct": 499
   },
   "expert: knot-b": {
    "n": 200,
-   "correct": 188
+   "correct": 193
   },
   "16:9 camera": {
    "n": 480,
-   "correct": 461
+   "correct": 467
   },
   "24 fps": {
    "n": 145,
-   "correct": 143
+   "correct": 144
   },
   "not calibrated": {
    "n": 570,
-   "correct": 558
+   "correct": 562
   },
   "4:3 camera": {
    "n": 435,
-   "correct": 427
+   "correct": 426
   },
   "≤ 20 fps": {
    "n": 400,
-   "correct": 384
+   "correct": 388
   },
   "profile: all-wrong": {
    "n": 290,
-   "correct": 280
+   "correct": 277
   },
   "left-handed": {
    "n": 145,

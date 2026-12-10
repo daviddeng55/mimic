@@ -7,6 +7,7 @@
  *   EVAL_ONLY    only attempts whose id contains this text
  *   EVAL_WRITE   0 = print only, do not touch EVAL.md or eval/results
  *   EVAL_LABEL   grader label for the results header (default: the git revision)
+ *   EVAL_DUMP    directory to write <split>-failures.json to on any run (for diffs)
  *   EVAL_WEIGHTS JSON overrides for DEFAULT_WEIGHTS (distance), for parameter sweeps
  *   EVAL_COACH   JSON overrides for DEFAULT_COACH (engine), for parameter sweeps
  */
@@ -66,6 +67,7 @@ it.skipIf(!!process.env.EVAL_TRACE || !!process.env.EVAL_ANALYZE)('grading eval'
       `[${split}] ${m.attempts} reps, ${m.steps} steps (${m.right} right / ${m.wrong} wrong) in ${secs}s → accuracy ${(m.accuracy * 100).toFixed(1)} % · balanced ${(m.balanced * 100).toFixed(1)} % · false pass ${(m.falsePass * 100).toFixed(1)} % (${m.fp}) · false fail ${(m.falseFail * 100).toFixed(1)} % (${m.fn}) · reps ${(m.repAccuracy * 100).toFixed(1)} % · first try ${(m.firstTry * 100).toFixed(1)} % · aborted ${m.aborted}`,
     );
     for (const c of clusters(failures(res)).slice(0, 12)) console.log(`   ${String(c.n).padStart(3)} × ${c.key}  [${c.ids.slice(0, 3).join(' ')}]`);
+    if (env.EVAL_DUMP) writeFileSync(`${env.EVAL_DUMP}/${split}-failures.json`, `${JSON.stringify(failures(res), null, 1)}\n`);
     results.push({ name: split, res });
   }
 

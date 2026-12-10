@@ -221,13 +221,15 @@ export class CoachEngine {
     return hands.length === frame.hands.length ? frame : { t: frame.t, hands };
   }
 
-  private finishStep(t: number, completed: boolean, events: CoachEvent[]): void {
+  private finishStep(t: number, completed: boolean, events: CoachEvent[], given?: number): void {
     const s = this.pack.steps[this.step];
-    const score = s.angle
-      ? completed
-        ? angleScore(this.holdErrs.reduce((a, b) => a + b, 0) / Math.max(1, this.holdErrs.length), s.angle.tol)
-        : angleScore(this.bestAbs, s.angle.tol)
-      : costToScore(Number.isFinite(this.bestFull) ? this.bestFull : this.bestTimeout, this.c50);
+    const score =
+      given ??
+      (s.angle
+        ? completed
+          ? angleScore(this.holdErrs.reduce((a, b) => a + b, 0) / Math.max(1, this.holdErrs.length), s.angle.tol)
+          : angleScore(this.bestAbs, s.angle.tol)
+        : costToScore(Number.isFinite(this.bestFull) ? this.bestFull : this.bestTimeout, this.c50));
     const result: StepResult = {
       index: this.step,
       label: s.label,
@@ -252,6 +254,16 @@ export class CoachEngine {
       this.repStartT = this.lastT;
     }
     this.finishStep(this.lastT, false, events);
+    return events;
+  }
+
+  /**
+   * End the current step with a result decided elsewhere and move on. Auto handedness uses it
+   * to keep its two hypotheses on the same step while it is still undecided.
+   */
+  endStepAs(r: Pick<StepResult, 'completed' | 'score'>, t: number): CoachEvent[] {
+    const events: CoachEvent[] = [];
+    if (this.state === 'active') this.finishStep(t, r.completed, events, r.score);
     return events;
   }
 
