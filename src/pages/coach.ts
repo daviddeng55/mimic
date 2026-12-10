@@ -25,7 +25,7 @@ import { fmtPct, h, scoreColor, segButtons, toast } from '../ui/dom';
 import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, drawJointAngles, drawRulers, fitCanvas, interWristPU, px, type View } from '../ui/draw';
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
-import { lanInfo, PhoneReceiver, phoneUrl } from '../net/phoneLink';
+import { lanInfo, newRoomId, PhoneReceiver, phoneUrl, recallRoom, rememberRoom } from '../net/phoneLink';
 import qrcode from 'qrcode-generator';
 
 type Mode = 'idle' | 'starting' | 'camera' | 'demo';
@@ -38,6 +38,8 @@ const REC_MAX_SEC = 180;
 
 export async function mount(root: HTMLElement): Promise<() => void> {
   let prefs: Prefs = getPrefs();
+  /** this tab was coaching from a phone before a reload: wait for it again on the same code */
+  const resumePhone = recallRoom();
   /** the selected pack as stored; the engine coaches against it (retargeted to the learner, mirrored for left-handers) */
   let base: SkillPack = await activePack();
   let learner: Learner = await currentLearner();
@@ -61,6 +63,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let phoneStream: MediaStream | null = null;
   let receiver: PhoneReceiver | null = null;
   let phoneWatch = 0;
+  /** when the phone's video was lost mid-rep (the rep is paused until it reconnects) */
+  let suspendedAt = 0;
   let lastFrameWall = 0;
   let lastPhoneStatus = 0;
   let tracker: HandTracker | null = null;
@@ -322,8 +326,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- camera
   camBtn.addEventListener('click', () => void startCamera());
-  /** Starts coaching from the laptop webcam, or from `src` (a phone stream that is already connected). */
-  async function startCamera(src?: MediaStream): Promise<void> {
+  /**
+   * Starts coaching from the laptop webcam, or from `src` (a phone stream that is already
+   * connected). `resume` picks up a rep that was paused when the phone dropped out.
+   */
+  async function startCamera(src?: MediaStream, resume = false): Promise<void> {
     if (mode === 'starting') return;
     stopAll(!!src);
     mode = 'starting';
@@ -357,13 +364,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         const rx = receiver;
         phoneWatch = window.setInterval(() => {
           if (mode !== 'camera' || receiver !== rx || !rx) return;
-          if (performance.now() - lastFrameWall > 3000) {
-            toast('Lost the phone camera. Waiting for it to reconnect on the same code.', 'err', 6000);
-            void startPhone(rx.room);
-          }
+          if (performance.now() - lastFrameWall > 3000) lostPhone(rx, 'Lost the phone’s video. Waiting for it to reconnect on the same code; the rep is paused.');
         }, 1000);
       }
-      beginSession();
+      if (resume && suspendedAt && engine.state === 'active') resumeSession();
+      else beginSession();
+      suspendedAt = 0;
       scheduleCamera();
     } catch (e) {
       const err = e as DOMException;
@@ -399,15 +405,37 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   // ---------------------------------------------------------------- phone camera (WebRTC over the LAN)
   phoneBtn.addEventListener('click', () => void startPhone());
-  /** Shows the QR code and waits for a phone. `room` reuses a code (reconnecting after a drop). */
-  async function startPhone(room?: string): Promise<void> {
-    await endRep();
+
+  /**
+   * The phone's video is gone (page closed, screen locked, Wi-Fi blip). Pause the rep, ask the
+   * phone to offer again if it can still hear us, and wait for it on the same code.
+   */
+  function lostPhone(rx: PhoneReceiver, why: string): void {
+    if (receiver !== rx || !phoneStream) return;
+    toast(why, 'err', 6000);
+    // the rep clock stops at the last frame that arrived
+    suspendedAt = lastFrameWall || performance.now();
+    void startPhone(rx.room, true);
+  }
+
+  /**
+   * Shows the QR code and waits for a phone. `room` reuses a code (this tab keeps its code, so a
+   * phone can reconnect without a new scan); `lost` keeps the rep paused for a phone coming back.
+   */
+  async function startPhone(room?: string, lost = false): Promise<void> {
+    if (lost) {
+      receiver?.close('reconnect');
+      receiver = null;
+    } else await endRep();
     if (calPanel) closeCalibration();
     stopAll();
     empty.hidden = true;
     result.hidden = true;
-    const rx = new PhoneReceiver(room);
+    hudL.textContent = 'WAITING FOR THE PHONE';
+    hudR.textContent = '';
+    const rx = new PhoneReceiver(room ?? recallRoom()?.room);
     receiver = rx;
+    rememberRoom(rx.room, true);
     const lan = await lanInfo();
     if (receiver !== rx) return;
     const codeEl = h('div', { class: 'co-qr-code' });
@@ -427,8 +455,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const netSel = h('select', { 'aria-label': 'Network address for the phone' }, ...ips.map((ip) => h('option', { value: ip }, ip)));
     netSel.addEventListener('change', () => drawCode(netSel.value));
     const netRow = ips.length > 1 ? h('label', { class: 'co-qr-net mono dim' }, 'ADDRESS', netSel, h('span', {}, 'pick the one on your Wi-Fi')) : null;
-    const state = h('div', { class: 'co-qr-state mono' }, 'WAITING FOR THE PHONE…');
+    const state = h('div', { class: 'co-qr-state mono' }, lost ? 'WAITING FOR THE PHONE TO COME BACK…' : 'WAITING FOR THE PHONE…');
     const cancel = h('button', { class: 'btn small' }, 'Cancel');
+    const fresh = h('button', { class: 'btn small', title: 'Stop accepting the old code and show a new one' }, 'New code');
     const notes: string[] = [];
     if (!lan) notes.push('The signalling endpoint is not running. Start the app with “npm run phone” (or npm run dev) on this laptop.');
     else {
@@ -450,26 +479,26 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         h('li', {}, 'Prop the phone up facing your hands, about an arm’s length away.'),
       ),
       ...notes.map((n) => h('div', { class: 'note warn' }, n)),
-      h('div', { class: 'row', style: 'justify-content:center' }, state, cancel),
+      ...(lost && suspendedAt && engine.state === 'active' ? [h('div', { class: 'note' }, 'The rep is paused. It picks up where it stopped when the phone reconnects (the phone retries by itself).')] : []),
+      h('div', { class: 'row', style: 'justify-content:center' }, state, fresh, cancel),
     );
     qrPanel.hidden = false;
-    cancel.addEventListener('click', () => {
+    cancel.addEventListener('click', async () => {
+      await endRep();
       stopAll();
       empty.hidden = false;
     });
+    fresh.addEventListener('click', () => void startPhone(newRoomId()));
     try {
       const s = await rx.connect((st) => {
         const label: Record<string, string> = { waiting: 'WAITING FOR THE PHONE…', connecting: 'PHONE FOUND · CONNECTING…', connected: '● CONNECTED' };
         state.textContent = label[st] ?? st.toUpperCase();
         if (st === 'disconnected' && phoneStream && receiver === rx) toast('Phone connection interrupted…', 'err');
         // the link is gone: stop coaching a frozen frame and wait for the phone on the same code
-        if ((st === 'failed' || st === 'closed') && phoneStream && receiver === rx) {
-          toast('Lost the phone. Waiting for it to reconnect (tap Reconnect on the phone).', 'err', 6000);
-          void startPhone(rx.room);
-        }
+        if (st === 'failed' || st === 'closed') lostPhone(rx, 'Lost the phone. Waiting for it to reconnect on the same code; the rep is paused.');
       });
       if (receiver !== rx || disposed) return;
-      await startCamera(s);
+      await startCamera(s, lost);
       if ((mode as Mode) === 'camera') toast('Phone camera connected.');
     } catch (e) {
       if (receiver !== rx) return;
@@ -773,11 +802,25 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     resetRepState();
   }
 
+  /** Picks a paused rep back up after the phone reconnected: same engine and rep, fresh filters. */
+  function resumeSession(): void {
+    // the rep clock skips the time the phone was away, so no step times out over the gap
+    clock0 += performance.now() - suspendedAt;
+    tracking.reset();
+    lastTrack = null;
+    anchor = null;
+    lastFrameAt = 0;
+    warm = 0;
+  }
+
   /** Stops every source. `keepPhone` keeps the WebRTC link (used when its stream takes over). */
   function stopAll(keepPhone = false): void {
     clearInterval(phoneWatch);
     phoneWatch = 0;
     if (!keepPhone) {
+      // any other source (or none) ends the phone session; the code itself is kept for this tab
+      const was = recallRoom();
+      if (was?.active) rememberRoom(was.room, false);
       receiver?.close();
       receiver = null;
       phoneStream = null;
@@ -826,6 +869,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   /** Saves an unfinished rep when the learner bails out mid-way (if they did anything). */
   async function endRep(): Promise<void> {
+    suspendedAt = 0; // a deliberate end: a phone that comes back starts a new rep
     if (repSaved || engine.state !== 'active') return;
     if (!engine.results.length && engine.lastT - engine.repStartT < 3) return;
     await persistRep(false);
@@ -1216,6 +1260,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     } else if (start === 'calibrate') void startCalibration();
     else if (start === 'camera') void startCamera();
     else if (start === 'phone') void startPhone();
+    else if (!demo && resumePhone?.active) void startPhone(resumePhone.room);
   }
   drawStage();
   drawInset();
