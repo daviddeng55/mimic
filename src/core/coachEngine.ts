@@ -68,6 +68,8 @@ export interface CoachConfig {
    * step: a learner who pauses mid-move at the expert's pace is still doing it.
    */
   incompleteFrac: number;
+  /** a mistake can be named this long after a generic tip (s) */
+  afterTipSec: number;
   /** the learner has started the step once their pose is this far from where they began it,
    *  as a fraction of how far the expert's pose travels in the step (and at least `movedMin`) */
   movedFrac: number;
@@ -111,6 +113,7 @@ export const DEFAULT_COACH: CoachConfig = {
   idleSec: 4,
   idleFrac: 2,
   incompleteFrac: 2.5,
+  afterTipSec: 1,
   movedFrac: 0.4,
   movedMin: 0.08,
   mistake: DEFAULT_MISTAKE,
@@ -179,6 +182,8 @@ export class CoachEngine {
   private liveCost = NaN;
   private lowSince = -1;
   private lastTipAt = -Infinity;
+  /** when a mistake was last named (generic tips do not hold a diagnosis back for long) */
+  private lastMistakeAt = -Infinity;
   private lastTipKey: string | undefined;
   private ringU: Float32Array[] = [];
   private ringE: Int32Array = new Int32Array(RING);
@@ -296,6 +301,7 @@ export class CoachEngine {
     this.state = 'waiting';
     this.seenHands = 0;
     this.lastTipAt = -Infinity;
+    this.lastMistakeAt = -Infinity;
     this.lastTipKey = undefined;
     this.lastSeen = {};
     this.beginStep(0, 0);
@@ -509,6 +515,7 @@ export class CoachEngine {
       const tip = this.diagnoseMistake(t);
       if (tip) {
         this.lastTipAt = t;
+        this.lastMistakeAt = t;
         this.lastTipKey = tip.key;
         this.lowSince = -1;
         events.push({ type: 'tip', tip, step: this.step });
@@ -659,7 +666,9 @@ export class CoachEngine {
   }
 
   private dueDiagnosis(t: number, expertDur: number): boolean {
-    if (t - this.lastTipAt < 2.5) return false;
+    // a generic "match the ghost" tip must not crowd out naming the mistake: it fired just before
+    // the long trigger and the step timed out before the 2.5 s gap had passed
+    if (t - this.lastMistakeAt < 2.5 || t - this.lastTipAt < this.cfg.afterTipSec) return false;
     if (this.activeTime < Math.max(this.cfg.diagnoseMinSec, this.cfg.diagnoseMinFrac * expertDur)) return false;
     if (!this.movedSince) {
       this.trigger = 1;
