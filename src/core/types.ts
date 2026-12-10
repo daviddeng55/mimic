@@ -20,6 +20,8 @@ export interface HandObs {
 export interface HandFrame {
   t: number;
   hands: HandObs[];
+  /** landmark jitter of the stream in palm widths (HandTracking.jitter), if measured */
+  jitter?: number;
 }
 
 /** An object-angle check: the step is done when the measured bend holds within target ± tol. */

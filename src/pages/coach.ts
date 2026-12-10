@@ -1282,7 +1282,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     }
     conv.observe(hands);
     const m0 = performance.now();
-    const u = engine.push({ t, hands }, aspect, angle);
+    const u = engine.push({ t, hands, jitter: tracking.jitter }, aspect, angle);
     const m = performance.now() - m0;
     matchMs = matchMs ? matchMs * 0.9 + m * 0.1 : m;
     if (engine.state === 'active' && t - lastRecT >= 1 / REC_FPS - 1e-3 && t - engine.repStartT <= REC_MAX_SEC) {

@@ -54,6 +54,8 @@ export interface CoachConfig {
   settleSec: number;
   /** pose change (frame distance between the last 0.2 s and the 0.2 s before) that still counts as still */
   stillDist: number;
+  /** on a jittery stream, still also means within this × the measured jitter (palm widths) */
+  stillJitter: number;
   /** no diagnosis before this much active time in the step, nor before this fraction of the expert's duration */
   diagnoseMinSec: number;
   diagnoseMinFrac: number;
@@ -106,6 +108,7 @@ export const DEFAULT_COACH: CoachConfig = {
   diagnose: true,
   settleSec: 1.2,
   stillDist: 0.12,
+  stillJitter: 0.55,
   diagnoseMinSec: 1.5,
   diagnoseMinFrac: 0.8,
   diagnoseMaxSec: 10,
@@ -224,6 +227,8 @@ export class CoachEngine {
   private startPose: Float32Array | null = null;
   /** largest distance from the step's starting pose so far (diagnostics) */
   startDrift = 0;
+  /** landmark jitter of the stream (palm widths), from the frames */
+  private jitter = 0;
   /** the same, counting only the hands this step uses (see stepActivity) */
   private needDrift = 0;
   private needStart: Float32Array | null = null;
@@ -396,6 +401,7 @@ export class CoachEngine {
    * pose steps ignore it.
    */
   push(frame: HandFrame, aspect: number, angle?: AngleSample | null): CoachUpdate {
+    if (frame.jitter !== undefined && Number.isFinite(frame.jitter)) this.jitter = frame.jitter;
     const events: CoachEvent[] = [];
     const t = frame.t;
     this.lastT = t;
@@ -636,7 +642,7 @@ export class CoachEngine {
     if (!this.needStart) this.needStart = mine;
     else this.needDrift = Math.max(this.needDrift, frameDistance(mine, this.needStart));
     const d = frameDistance(recent, meanFeatures(this.attempt.slice(b, c)));
-    if (d <= this.cfg.stillDist) {
+    if (d <= Math.max(this.cfg.stillDist, this.cfg.stillJitter * (this.jitter || 0))) {
       if (this.stillSince < 0) this.stillSince = t;
     } else {
       this.stillSince = -1;

@@ -161,7 +161,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
     const pose = learner.step(t, t - prev, coach.step, false);
     prev = t;
     const tr = tracking.process(camera.capture(pose, t), t, spec.cam.aspect);
-    const u = coach.push({ t, hands: tr.hands }, spec.cam.aspect);
+    const u = coach.push({ t, hands: tr.hands, jitter: tracking.jitter }, spec.cam.aspect);
     for (const ev of u.events) if (ev.type === 'tip' && ev.step < tipN.length) tipN[ev.step]++;
     for (const ev of u.events)
       if (ev.type === 'tip' && ev.tip.mistake) {
