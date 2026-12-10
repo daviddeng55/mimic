@@ -62,6 +62,8 @@ export interface Mistake {
 export interface MistakeConfig {
   /** best template cost above which nothing explains the attempt: off-track */
   offTrack: number;
+  /** "nearly, a detail is off" only while the right movement costs at most this */
+  refineMax: number;
   /** the expert's own step wins if it is within this of the best mistake template */
   refineMargin: number;
   /** a hand counts as gripping (hand-open applies) if its mean flexion in the step is ≥ this (fraction of π) */
@@ -92,6 +94,7 @@ export interface MistakeConfig {
 
 export const DEFAULT_MISTAKE: MistakeConfig = {
   offTrack: 0.4,
+  refineMax: 0.3,
   refineMargin: 0.02,
   gripMin: 0.18,
   moveMin: 0.35,
@@ -516,6 +519,11 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
   const clear = reversed || (best && bestC <= cfg.offTrackHard && margin >= cfg.clearMargin && bestC + cfg.clearMargin <= rightC);
   if (Math.min(bestC, rightC) > cfg.offTrack && !clear) {
     return { kind: 'off-track', key: 'off-track', text: `That's not this step. Watch the ghost do "${inp.label}", then copy it.`, cost: Math.min(bestC, rightC), margin, costs };
+  }
+  // "nearly" needs the right movement to explain the attempt well; one that only just fits, with
+  // no mistake fitting clearly better, is not this step at all
+  if (best && rightC <= bestC + cfg.refineMargin && rightC > cfg.refineMax && !clear) {
+    return { kind: 'off-track', key: 'off-track', text: `That's not this step. Watch the ghost do "${inp.label}", then copy it.`, cost: rightC, margin, costs };
   }
   if (!best || rightC <= bestC + cfg.refineMargin) {
     // the right movement explains it best: a detail is off
