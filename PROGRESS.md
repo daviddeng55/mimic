@@ -94,4 +94,8 @@ thing said.
   score so far: —" under the rep total; it is now hidden once the rep is complete. Latency
   re-profiled with the jitter meter in tracking: frame → feedback p50 27 ms, p95 28.5 ms;
   main-thread result handling 0.2 ms; no long tasks.
+- Screenshot pass 5 (10 commits after pass 4): the stage HUD's handedness read `AUTO…`, which
+  looks like clipped text, and then `AUTO→RIGHT`, which reads like a code. It now says
+  `CHECKING HANDEDNESS`, then `RIGHT-HANDED` / `LEFT-HANDED` (`(SET)` when chosen by hand).
+  A wrapped right-hand HUD line stays right-aligned. All 12 scenes OK.
 

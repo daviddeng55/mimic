@@ -1468,7 +1468,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const lat = mode === 'camera' && latency.count ? ` · LAT ${latency.stats().p50.toFixed(0)} MS` : '';
       setText(hudStats, mode === 'idle' ? '' : ` · ${fps.toFixed(1)} FPS${det}${lat} · MATCH ${matchMs.toFixed(2)} MS`);
     }
-    const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
+    // in words: "AUTO…" read as clipped text and "AUTO→RIGHT" as a code
+    const hd = engine.handed ? `${engine.handed.toUpperCase()}-HANDED${engine.mode === 'auto' ? '' : ' (SET)'}` : 'CHECKING HANDEDNESS';
     const ungraded = lastUpdate?.graded === false && engine.state === 'active';
     // the camera turn the coach has learned and grades through (shown once it is noticeable)
     const vw = engine.engine.view;

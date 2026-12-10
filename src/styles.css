@@ -730,6 +730,10 @@ table.spec {
   z-index: 2;
 }
 
+.stage-hud > :last-child {
+  text-align: right;
+}
+
 .stage-hud .on {
   color: var(--good);
 }
