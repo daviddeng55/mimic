@@ -196,7 +196,7 @@ describe('edge: fast motion', () => {
 });
 
 describe('edge: low light', () => {
-  it.skip('confidence hovering at the threshold does not make the hand flicker' /* B2 */, () => {
+  it('confidence hovering at the threshold does not make the hand flicker', () => {
     const tr = new HandTracking();
     const rand = mulberry32(12);
     let tracked = 0;
@@ -206,6 +206,8 @@ describe('edge: low light', () => {
       if (tr.process([handAt(0.5, 'Right', score)], k / 30, A).hands.length) tracked++;
     }
     expect(tracked / n).toBeGreaterThanOrEqual(0.9);
+    // but a weak detection somewhere new is still not a hand
+    expect(tr.process([handAt(0.1, 'Left', 0.4, 0.3)], n / 30, A).hands.some((x) => x.lm[0] < 0.2)).toBe(false);
   });
 
   it.skip('a hand detected every other frame is still smoothed' /* B3 */, () => {
