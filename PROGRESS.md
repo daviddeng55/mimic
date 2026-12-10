@@ -24,6 +24,7 @@ thing said.
 | 05:33 | 4c642d9 | loop 3: camera-angle estimator. **Turned camera (roll 15°): 59.3 → 97.3 % dev, 63.1 → 97.3 % test**; tilt 25°: 54 → 96 % | 99.4 / 98.7 | 78.2 / 80.0 | 77.5 / 82.3 | 91.3 / 89.7 |
 | 05:53 | 217524b | loop 4: the estimator learns yaw too (camera off to one side: 62.8 → 97.8 % dev, 65.8 → 97.5 % test) | 99.5 / 98.8 | 77.5 / 78.7 | 77.1 / 82.2 | 91.0 / 89.6 |
 | 06:02 | 44a9530 | loop 5: name a reversed step that clearly beats the right one (wrong-direction → off-track was the top cell) | 99.5 / 98.8 | 78.7 / 79.9 | 78.1 / 83.3 | 91.4 / 90.0 |
+| 06:47 | 99f3fc5 | loop 6: "stopped half way" only after 2.5 × the expert's step time (right → incomplete was the top false alarm) | 99.5 / 98.8 | 79.5 / 82.5 | 78.1 / 83.8 | 92.4 / 90.3 |
 
 ## Log
 

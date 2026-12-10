@@ -63,6 +63,11 @@ export interface CoachConfig {
   /** a learner who has not moved at all since the step began is told to start after this long (s, and × expert duration) */
   idleSec: number;
   idleFrac: number;
+  /**
+   * "you stopped half way" only once they have spent this many × the expert's duration on the
+   * step: a learner who pauses mid-move at the expert's pace is still doing it.
+   */
+  incompleteFrac: number;
   /** the learner has started the step once their pose is this far from where they began it,
    *  as a fraction of how far the expert's pose travels in the step (and at least `movedMin`) */
   movedFrac: number;
@@ -105,6 +110,7 @@ export const DEFAULT_COACH: CoachConfig = {
   diagnoseMaxFrac: 4,
   idleSec: 4,
   idleFrac: 2,
+  incompleteFrac: 2.5,
   movedFrac: 0.4,
   movedMin: 0.08,
   mistake: DEFAULT_MISTAKE,
@@ -692,7 +698,8 @@ export class CoachEngine {
     });
     if (!m) return null;
     // "start the move" only once they have had time to watch the ghost and begin
-    if (m.kind === 'not-started' && this.activeTime < Math.max(this.cfg.idleSec, this.cfg.idleFrac * expertDurOf(this.pack, i))) {
+    const dur = expertDurOf(this.pack, i);
+    if ((m.kind === 'not-started' && this.activeTime < Math.max(this.cfg.idleSec, this.cfg.idleFrac * dur)) || (m.kind === 'incomplete' && this.activeTime < this.cfg.incompleteFrac * dur)) {
       this.diagnosedAt = -Infinity;
       this.movedSince = false;
       return null;
