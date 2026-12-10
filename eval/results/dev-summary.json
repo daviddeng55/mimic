@@ -3,32 +3,32 @@
  "steps": 1200,
  "right": 705,
  "wrong": 495,
- "tp": 692,
- "fn": 13,
- "tn": 423,
- "fp": 72,
- "accuracy": 0.9291666666666667,
- "balanced": 0.9180528691166989,
- "falsePass": 0.14545454545454545,
- "falseFail": 0.018439716312056736,
- "repAccuracy": 0.9541666666666667,
- "firstTry": 0.9815602836879432,
- "latencyMedian": -0.23365209452363267,
- "latencyP90": -0.06676725326621025,
- "meanRight": 91.1832624113475,
- "meanWrong": 58.16888888888893,
+ "tp": 690,
+ "fn": 15,
+ "tn": 479,
+ "fp": 16,
+ "accuracy": 0.9741666666666666,
+ "balanced": 0.9732000859660435,
+ "falsePass": 0.03232323232323232,
+ "falseFail": 0.02127659574468085,
+ "repAccuracy": 0.9833333333333333,
+ "firstTry": 0.9787234042553191,
+ "latencyMedian": -0.21750632426570427,
+ "latencyP90": -0.05293499067995544,
+ "meanRight": 91.15177304964537,
+ "meanWrong": 59.905454545454525,
  "byKind": {
   "right": {
    "n": 705,
-   "correct": 692
+   "correct": 690
   },
   "skip": {
    "n": 51,
-   "correct": 20
+   "correct": 41
   },
   "half": {
    "n": 22,
-   "correct": 20
+   "correct": 22
   },
   "static": {
    "n": 77,
@@ -36,19 +36,19 @@
   },
   "flip-palm": {
    "n": 75,
-   "correct": 73
+   "correct": 74
   },
   "repeat-prev": {
    "n": 64,
-   "correct": 53
+   "correct": 64
   },
   "open-hand": {
    "n": 71,
-   "correct": 62
+   "correct": 70
   },
   "wave": {
    "n": 80,
-   "correct": 70
+   "correct": 80
   },
   "freeze-hand": {
    "n": 5,
@@ -56,11 +56,11 @@
   },
   "wrong-direction": {
    "n": 38,
-   "correct": 36
+   "correct": 37
   },
   "wrong-finger": {
    "n": 9,
-   "correct": 7
+   "correct": 9
   },
   "mirror-roles": {
    "n": 3,
@@ -70,15 +70,15 @@
  "bySkill": {
   "square-knot": {
    "n": 400,
-   "correct": 382
+   "correct": 386
   },
   "hand-signs": {
    "n": 400,
-   "correct": 361
+   "correct": 392
   },
   "wrap": {
    "n": 400,
-   "correct": 372
+   "correct": 391
   }
  },
  "byCondition": {
@@ -88,75 +88,75 @@
   },
   "right-handed": {
    "n": 1055,
-   "correct": 975
+   "correct": 1025
   },
   "calibrated": {
    "n": 630,
-   "correct": 580
+   "correct": 611
   },
   "expert: knot-shipped": {
    "n": 200,
-   "correct": 196
+   "correct": 198
   },
   "portrait camera": {
    "n": 285,
-   "correct": 270
+   "correct": 281
   },
   "30 fps": {
    "n": 655,
-   "correct": 604
+   "correct": 642
   },
   "profile: mixed": {
    "n": 510,
-   "correct": 464
+   "correct": 492
   },
   "expert: knot-b": {
    "n": 200,
-   "correct": 186
+   "correct": 188
   },
   "16:9 camera": {
    "n": 480,
-   "correct": 442
+   "correct": 461
   },
   "24 fps": {
    "n": 145,
-   "correct": 136
+   "correct": 143
   },
   "not calibrated": {
    "n": 570,
-   "correct": 535
+   "correct": 558
   },
   "4:3 camera": {
    "n": 435,
-   "correct": 403
+   "correct": 427
   },
   "≤ 20 fps": {
    "n": 400,
-   "correct": 375
+   "correct": 384
   },
   "profile: all-wrong": {
    "n": 290,
-   "correct": 254
+   "correct": 280
   },
   "left-handed": {
    "n": 145,
-   "correct": 140
+   "correct": 144
   },
   "expert: signs-a": {
    "n": 200,
-   "correct": 186
+   "correct": 197
   },
   "expert: signs-b": {
    "n": 200,
-   "correct": 175
+   "correct": 195
   },
   "expert: wrap-a": {
    "n": 200,
-   "correct": 179
+   "correct": 193
   },
   "expert: wrap-b": {
    "n": 200,
-   "correct": 193
+   "correct": 198
   }
  },
  "aborted": 0

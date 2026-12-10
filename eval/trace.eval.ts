@@ -4,6 +4,7 @@
 import { it } from 'vitest';
 import { expertFixture } from '../src/core/fixture';
 import { compactFrames } from '../src/core/skillpack';
+import './overrides';
 import { buildEvalSet, EXPERTS } from './dataset';
 import { runAttempt } from './harness';
 import { buildExpertPack } from './skills';
@@ -27,6 +28,10 @@ it.skipIf(!id)('trace one attempt', () => {
   const out = runAttempt(spec, pack, (r) => {
     if (r.t - last < every && !r.events.length) return;
     last = r.t;
+    const R = r.pose.R;
+    const L = r.pose.L;
+    const ps = (h: typeof R) => (h ? `x${h.x.toFixed(2)} y${h.y.toFixed(2)} yw${h.yaw.toFixed(2)} pi${h.pitch.toFixed(2)} ro${h.roll.toFixed(2)} c${h.curl.map((c) => c.toFixed(1)).join('')}` : '—');
+    if (process.env.EVAL_POSE) console.log(`        R ${ps(R)} | L ${ps(L)}`);
     console.log(`${r.t.toFixed(2).padStart(6)}  step ${r.coachStep + 1}  hands ${r.hands}  live ${fmt(r.live)}  prog ${r.progress.toFixed(2)}  ifEnded ${fmt(r.stepScore)}  cost ${Number.isFinite(r.fullCost) ? r.fullCost.toFixed(3) : '  —  '}  ${r.events.join(' ')}`);
   });
   for (const s of out.steps) console.log(`step ${s.index + 1}: ${s.kind.padEnd(14)} right=${s.right} pass=${s.pass} completed=${s.completed} score=${s.score} attempts=${s.attempts} latency=${s.latency.toFixed(2)}`);

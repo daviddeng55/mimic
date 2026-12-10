@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CoachEngine, type CoachEvent } from '../src/core/coachEngine';
+import { CoachEngine, type CoachConfig, type CoachEvent } from '../src/core/coachEngine';
 import { expertFixture, learnerFixture, renderScript, squareKnotScript } from '../src/core/fixture';
 import type { HandFrame } from '../src/core/types';
 
@@ -120,6 +120,25 @@ describe('S4: CoachEngine', () => {
     let ev: CoachEvent[] = [];
     for (let i = 0; i < 30 * 14; i++) ev = ev.concat(e.push({ t: i / 30, hands: wrong[i % 60].hands }, 4 / 3).events);
     expect(ev.some((x) => x.type === 'step-timeout')).toBe(true);
+  });
+
+  it('heading for the next step instead of this one does not complete this one', () => {
+    // From step 1's start the learner goes straight to step 2's first pose and holds it. No
+    // frame of step 1 explains that pose better than step 1's last, so progress alone says
+    // "at the end", and the mean cost along the path is diluted by the good start; the step
+    // must also end on a pose that matches its end.
+    const { keys } = squareKnotScript();
+    const skip = [keys[0], keys[1], keys[5], { ...keys[5], dur: 3, hold: true }];
+    const completes = (cfg: Partial<CoachConfig>, seed: number) => {
+      const e = new CoachEngine(pack, cfg);
+      const ev: CoachEvent[] = [];
+      const opts = { fps: 30, aspect: 4 / 3, seed, noise: 0.003, poseError: 0.25, timeWarp: 0.35, offset: [0.05, 0.04] as [number, number], scale: 1.15 };
+      for (const f of renderScript(skip, opts).frames) ev.push(...e.push(f, 4 / 3).events);
+      return ev.some((x) => x.type === 'step-complete');
+    };
+    const seeds = [1, 2, 3, 4, 5];
+    expect(seeds.some((s) => completes({ endScore: 0 }, s))).toBe(true); // without the end-pose check
+    expect(seeds.some((s) => completes({}, s))).toBe(false);
   });
 
   it('a learner who just holds the start pose never completes a step', () => {

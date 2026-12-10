@@ -52,6 +52,8 @@ export interface StepOutcome {
   attempts: number;
   /** seconds from the end of the learner's first attempt to the coach finishing the step */
   latency: number;
+  /** live match % on the frame the step finished */
+  liveAtEnd: number;
 }
 
 export interface AttemptOutcome {
@@ -96,6 +98,8 @@ export function simulateCalibration(spec: AttemptSpec, r: Rand): Calibration | n
 
 export interface TraceRow {
   t: number;
+  /** what the simulated learner's body is doing (script coordinates) */
+  pose: import('../src/core/fixture').TwoHandPose;
   coachStep: number;
   hands: number;
   live: number;
@@ -115,6 +119,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
   const rest = spec.restOther && skill.hands.length === 1 ? RESTING : null;
   const camera = new SimCamera(spec.cam, { mirror: spec.mirror, anatomy: spec.anatomy, rest }, mulberry32(spec.seed ^ 0x27d4eb2f));
   const finishedAt = spec.plan.map(() => NaN);
+  const liveAt = spec.plan.map(() => NaN);
   const cap = 30 + spec.plan.length * 45;
   let t = 0;
   let prev = 0;
@@ -123,9 +128,14 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
     prev = t;
     const tr = tracking.process(camera.capture(pose, t), t, spec.cam.aspect);
     const u = coach.push({ t, hands: tr.hands }, spec.cam.aspect);
-    for (const ev of u.events) if (ev.type === 'step-complete' || ev.type === 'step-timeout') finishedAt[ev.result.index] = t;
+    for (const ev of u.events)
+      if (ev.type === 'step-complete' || ev.type === 'step-timeout') {
+        finishedAt[ev.result.index] = t;
+        liveAt[ev.result.index] = u.live;
+      }
     trace?.({
       t,
+      pose,
       coachStep: u.step,
       hands: tr.hands.length,
       live: u.live,
@@ -149,6 +159,7 @@ export function runAttempt(spec: AttemptSpec, pack: SkillPack, trace?: (row: Tra
       score,
       attempts: learner.log.attempts[k],
       latency: finishedAt[k] - learner.log.firstDone[k],
+      liveAtEnd: liveAt[k],
     };
   });
   return {

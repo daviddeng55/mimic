@@ -37,6 +37,13 @@ export interface CoachConfig {
   holdMissingSec: number;
   /** step timeouts only count time with at least one hand in view */
   pauseWhenNoHands: boolean;
+  /**
+   * A step only completes while the learner's current pose matches the expert frame it is
+   * aligned to (near the step's end) at least this well (0..100). Progress alone is relative:
+   * once a learner has passed the end of the step, nothing in the step explains their pose
+   * better, so a movement that sweeps past the end pose on its way elsewhere would complete.
+   */
+  endScore: number;
 }
 
 export const DEFAULT_COACH: CoachConfig = {
@@ -54,6 +61,7 @@ export const DEFAULT_COACH: CoachConfig = {
   liveAlpha: 0.15,
   holdMissingSec: 0.4,
   pauseWhenNoHands: true,
+  endScore: 70,
 };
 
 export type CoachEvent =
@@ -326,16 +334,18 @@ export class CoachEngine {
     this.ringPos = (this.ringPos + 1) % RING;
     this.ringN = Math.min(RING, this.ringN + 1);
 
+    const cost = st.fullCost;
     const atEnd =
       st.progress >= this.cfg.completeProgress &&
       elapsed >= this.cfg.minStepFrac * expertDur &&
       st.fullSpan >= this.cfg.minStepFrac * expertDur &&
-      costToScore(st.fullCost, this.c50) >= this.passScore;
+      costToScore(cost, this.c50) >= this.passScore &&
+      costToScore(st.local, this.c50) >= this.cfg.endScore;
     if (atEnd) {
       this.endFrames++;
-      if (st.fullCost < this.bestFull) this.bestFull = st.fullCost;
+      if (cost < this.bestFull) this.bestFull = cost;
     } else this.endFrames = 0;
-    const stepScore = costToScore(Math.min(this.bestFull, st.fullCost), this.c50);
+    const stepScore = costToScore(Math.min(this.bestFull, cost), this.c50);
 
     const update: CoachUpdate = {
       step: this.step,
@@ -354,7 +364,7 @@ export class CoachEngine {
       return update;
     }
     // track the best whole-step alignment seen, so a timeout still reports how close they got
-    if (st.fullCost < this.bestTimeout) this.bestTimeout = st.fullCost;
+    if (cost < this.bestTimeout) this.bestTimeout = cost;
     if (this.activeTime > Math.max(this.cfg.timeoutMinSec, this.cfg.timeoutFactor * expertDur)) {
       this.finishStep(t, false, events);
       return update;

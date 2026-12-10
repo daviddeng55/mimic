@@ -5,6 +5,7 @@ import { it } from 'vitest';
 import { expertFixture } from '../src/core/fixture';
 import { compactFrames } from '../src/core/skillpack';
 import type { SkillPack } from '../src/core/types';
+import './overrides';
 import { buildEvalSet, EXPERTS, type Split } from './dataset';
 import { runAttempt, type AttemptOutcome } from './harness';
 import { buildExpertPack } from './skills';
@@ -36,6 +37,9 @@ it.skipIf(!process.env.EVAL_ANALYZE)('analyze', () => {
   rows.push(`right completed scores: ${hist(steps.filter((s) => s.right && s.completed).map((s) => s.score))}`);
   rows.push(`wrong completed scores: ${hist(steps.filter((s) => !s.right && s.completed).map((s) => s.score))}`);
   rows.push(`right timed out: ${steps.filter((s) => s.right && !s.completed).length}, wrong completed: ${steps.filter((s) => !s.right && s.completed).length}/${steps.filter((s) => !s.right).length}`);
+  rows.push(`right completed live@end: ${hist(steps.filter((s) => s.right && s.completed).map((s) => s.liveAtEnd))}`);
+  rows.push(`wrong completed live@end: ${hist(steps.filter((s) => !s.right && s.completed).map((s) => s.liveAtEnd))}`);
+  rows.push(`false-pass live@end: ${hist(steps.filter((s) => !s.right && s.pass).map((s) => s.liveAtEnd))}`);
   // per kind: completed rate and mean score
   const kinds = [...new Set(steps.map((s) => s.kind))];
   for (const k of kinds) {

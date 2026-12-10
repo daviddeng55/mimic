@@ -11,7 +11,7 @@ import { expertFixture } from '../src/core/fixture';
 import { compactFrames } from '../src/core/skillpack';
 
 /** Raised as the grader improves; see the log in EVAL.md. */
-const MIN_ACCURACY = 0.8;
+const MIN_ACCURACY = 0.95;
 
 describe('live grading (eval slice)', () => {
   it(`grades right and wrong steps with ≥ ${MIN_ACCURACY * 100} % accuracy`, () => {
