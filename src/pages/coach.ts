@@ -1481,7 +1481,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       .filter(([, r]) => Math.abs(deg(r)) >= 3)
       .map(([k, r]) => `${k} ${-deg(r)}°`);
     const turn = turns.length ? ` · CAMERA ${turns.join(' ')}` : '';
-    setText(hudR, `${ungraded ? 'NOT GRADED · TRACKING UNSURE · ' : ''}HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}${turn}`);
+    // a jittery stream (dim light, a poor webcam) is smoothed harder; say so, and what helps
+    const jit = mode === 'camera' && tracking.jitter > tracking.opts.jitterLo ? ' · JITTERY: MORE LIGHT HELPS' : '';
+    setText(hudR, `${ungraded ? 'NOT GRADED · TRACKING UNSURE · ' : ''}HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}${turn}${jit}`);
     hudR.classList.toggle('warn', ungraded);
     sendPhoneStatus();
   }
