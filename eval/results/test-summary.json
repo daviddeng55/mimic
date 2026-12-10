@@ -1,0 +1,163 @@
+{
+ "attempts": 240,
+ "steps": 1200,
+ "right": 703,
+ "wrong": 497,
+ "tp": 700,
+ "fn": 3,
+ "tn": 483,
+ "fp": 14,
+ "accuracy": 0.9858333333333333,
+ "balanced": 0.983781780297718,
+ "falsePass": 0.028169014084507043,
+ "falseFail": 0.004267425320056899,
+ "repAccuracy": 1,
+ "firstTry": 0.9928876244665719,
+ "latencyMedian": -0.23359206865683912,
+ "latencyP90": -0.06743823071767707,
+ "meanRight": 91.56130867709815,
+ "meanWrong": 54.67364185110667,
+ "byKind": {
+  "right": {
+   "n": 703,
+   "correct": 700
+  },
+  "open-hand": {
+   "n": 77,
+   "correct": 76
+  },
+  "half": {
+   "n": 21,
+   "correct": 21
+  },
+  "wave": {
+   "n": 70,
+   "correct": 68
+  },
+  "freeze-hand": {
+   "n": 23,
+   "correct": 23
+  },
+  "wrong-direction": {
+   "n": 86,
+   "correct": 86
+  },
+  "skip": {
+   "n": 35,
+   "correct": 32
+  },
+  "flip-palm": {
+   "n": 54,
+   "correct": 52
+  },
+  "static": {
+   "n": 93,
+   "correct": 89
+  },
+  "repeat-prev": {
+   "n": 21,
+   "correct": 21
+  },
+  "wrong-finger": {
+   "n": 13,
+   "correct": 12
+  },
+  "mirror-roles": {
+   "n": 4,
+   "correct": 3
+  }
+ },
+ "bySkill": {
+  "square-knot": {
+   "n": 400,
+   "correct": 399
+  },
+  "hand-signs": {
+   "n": 400,
+   "correct": 385
+  },
+  "wrap": {
+   "n": 400,
+   "correct": 399
+  }
+ },
+ "byCondition": {
+  "profile: clean": {
+   "n": 415,
+   "correct": 415
+  },
+  "right-handed": {
+   "n": 995,
+   "correct": 984
+  },
+  "calibrated": {
+   "n": 585,
+   "correct": 579
+  },
+  "expert: knot-c": {
+   "n": 200,
+   "correct": 199
+  },
+  "16:9 camera": {
+   "n": 355,
+   "correct": 348
+  },
+  "30 fps": {
+   "n": 625,
+   "correct": 619
+  },
+  "expert: knot-d": {
+   "n": 200,
+   "correct": 200
+  },
+  "portrait camera": {
+   "n": 320,
+   "correct": 316
+  },
+  "profile: all-wrong": {
+   "n": 295,
+   "correct": 282
+  },
+  "not calibrated": {
+   "n": 615,
+   "correct": 604
+  },
+  "4:3 camera": {
+   "n": 525,
+   "correct": 519
+  },
+  "profile: mixed": {
+   "n": 490,
+   "correct": 486
+  },
+  "≤ 20 fps": {
+   "n": 360,
+   "correct": 354
+  },
+  "left-handed": {
+   "n": 205,
+   "correct": 199
+  },
+  "24 fps": {
+   "n": 215,
+   "correct": 210
+  },
+  "expert: signs-c": {
+   "n": 200,
+   "correct": 197
+  },
+  "expert: signs-d": {
+   "n": 200,
+   "correct": 188
+  },
+  "expert: wrap-c": {
+   "n": 200,
+   "correct": 200
+  },
+  "expert: wrap-d": {
+   "n": 200,
+   "correct": 199
+  }
+ },
+ "aborted": 0
+}

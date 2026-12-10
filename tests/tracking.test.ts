@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { Calibrator, calibrationNotes } from '../src/core/calibration';
 import { CoachEngine } from '../src/core/coachEngine';
-import { expertFixture, learnerFixture, renderHand, mulberry32, gaussian, type HandPose } from '../src/core/fixture';
+import { expertFixture, learnerFixture, renderHand, renderScript, squareKnotScript, mulberry32, gaussian, type HandPose } from '../src/core/fixture';
 import { HandedCoach } from '../src/core/handedCoach';
 import { boneRatios, retargetLandmarks, retargetPack } from '../src/core/retarget';
 import { HandTracking } from '../src/core/tracking';
@@ -101,6 +101,25 @@ describe('T3: handedness', () => {
     expect(c.handed).toBe('right');
     expect(c.total()).toBeGreaterThanOrEqual(80);
   });
+
+  for (const mirror of [false, true])
+    it(`a failed first step does not decide the hand; the next good step does (${mirror ? 'left' : 'right'}-handed)`, () => {
+      // the learner just holds the start pose until step 1 times out, then does steps 2–5
+      const { keys } = squareKnotScript();
+      const late = [{ ...keys[0] }, { ...keys[1], dur: 14 }, { dur: 0.6, pose: keys[3].pose }, { ...keys[4], dur: 1 }, ...keys.slice(5)];
+      const frames = renderScript(late, { fps: 30, aspect: 4 / 3, seed: 31, noise: 0.003, poseError: 0.2, timeWarp: 0.2, offset: [0.05, 0.04], scale: 1.15, mirror });
+      const c = new HandedCoach(pack, { handedness: 'auto' });
+      let atStep2: string | null = 'unset';
+      for (const f of frames.frames) {
+        const u = c.push(f, 4 / 3);
+        if (u.events.some((e) => e.type === 'step-timeout' && e.result.index === 0)) atStep2 = c.handed;
+      }
+      finish(c, [frames.frames[frames.frames.length - 1]]);
+      expect(atStep2).toBe(null);
+      expect(c.handed).toBe(mirror ? 'left' : 'right');
+      expect(c.decision?.step).toBe(1);
+      expect(c.results.slice(1).every((r) => r.completed && r.score >= 70)).toBe(true);
+    });
 
   it('forcing the wrong hand costs points (the auto choice matters)', () => {
     const frames = learnerFixture('good', 26, { mirror: true }).frames;

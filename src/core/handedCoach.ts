@@ -2,12 +2,19 @@
  * Handedness-invariant coaching.
  *
  * A left-hander performs the mirror image of a right-handed expert (a mirrored square knot is
- * still a square knot). In `auto` mode two engines run side by side during the first step —
- * one against the pack as recorded, one against its mirror image — and the coach commits to
- * whichever explains the learner better. `right` / `left` force one of them.
+ * still a square knot). In `auto` mode two engines run side by side — one against the pack as
+ * recorded, one against its mirror image — and the coach commits to whichever explains the
+ * learner clearly better. `right` / `left` force one of them.
+ *
+ * "Clearly" matters: a wrong first step is explained badly by both, and committing on that
+ * coin flip grades the rest of the rep against the wrong hand. So the coach commits only when
+ * one hypothesis passes a step and beats the other by a margin; until then both engines stay
+ * on the same step (when one ends a step, the other ends it with the same result) and the
+ * next step is compared. A rep with no such step is decided on the totals.
  */
 import type { AngleSample } from './angle';
 import { CoachEngine, type CoachConfig, type CoachEvent, type CoachUpdate } from './coachEngine';
+import { FAIL_BELOW } from './instructor';
 import { mirrorPack } from './skillpack';
 import type { TipContext } from './tips';
 import type { HandFrame, SkillPack, StepResult } from './types';
@@ -19,17 +26,33 @@ export interface HandedOptions {
   cfg?: Partial<CoachConfig>;
   /** applied to the pack before mirroring (e.g. bone retargeting) */
   prepare?: (p: SkillPack) => SkillPack;
-  /** in auto mode, decide after this much rep time even if step 1 has not finished */
-  decideAfterSec?: number;
+  /** in auto mode, a step decides only if the better hypothesis scores at least this … */
+  decideMinScore?: number;
+  /** … and at least this many points more than the other */
+  decideMargin?: number;
+}
+
+type StepEnd = Extract<CoachEvent, { type: 'step-complete' | 'step-timeout' }>;
+
+/** What the auto mode based its choice on (for debugging and the eval). */
+export interface HandedDecision {
+  /** rep time (s) of the decision */
+  t: number;
+  /** step whose scores decided; -1 = no step was clear, decided on the rep totals */
+  step: number;
+  /** that step's score (or the rep total) under each hypothesis (as recorded, mirrored) */
+  scores: [number, number];
 }
 
 export class HandedCoach {
   readonly base: SkillPack;
   readonly mode: Handedness;
+  decision: HandedDecision | null = null;
   private engines: CoachEngine[];
   /** index of the committed engine (0 = as recorded, 1 = mirrored); null while undecided */
   private chosen: number | null;
-  private decideAfter: number;
+  private decideMin: number;
+  private decideMargin: number;
   private tip: TipContext = {};
 
   constructor(base: SkillPack, opts: HandedOptions) {
@@ -38,7 +61,8 @@ export class HandedCoach {
     const prep = opts.prepare ?? ((p: SkillPack) => p);
     const asRecorded = () => new CoachEngine(prep(base), opts.cfg);
     const mirrored = () => new CoachEngine(prep(mirrorPack(base)), opts.cfg);
-    this.decideAfter = opts.decideAfterSec ?? 10;
+    this.decideMin = opts.decideMinScore ?? FAIL_BELOW;
+    this.decideMargin = opts.decideMargin ?? 20;
     if (this.mode === 'auto') {
       this.engines = [asRecorded(), mirrored()];
       this.chosen = null;
@@ -102,6 +126,7 @@ export class HandedCoach {
   reset(): void {
     for (const e of this.engines) e.reset();
     if (this.mode === 'auto') this.chosen = null;
+    this.decision = null;
   }
 
   skip(): CoachEvent[] {
@@ -123,23 +148,43 @@ export class HandedCoach {
     return this.engine.isAngleStep;
   }
 
+  /** The hypothesis these scores clearly favour, or null. */
+  private clear(s: [number, number]): number | null {
+    const w = s[1] > s[0] ? 1 : 0;
+    return s[w] >= this.decideMin && s[w] - s[1 - w] >= this.decideMargin ? w : null;
+  }
+
+  private commit(i: number, step: number, scores: [number, number], t: number): void {
+    this.chosen = i;
+    this.decision = { t, step, scores };
+  }
+
   push(frame: HandFrame, aspect: number, angle?: AngleSample | null): CoachUpdate {
     if (this.chosen !== null) return this.engines[this.chosen].push(frame, aspect, angle);
     const lead = this.leader();
+    const step = this.engines[0].step;
     const us = this.engines.map((e) => e.push(frame, aspect, angle));
-    const finished = us.findIndex((u) => u.events.some((ev) => (ev.type === 'step-complete' || ev.type === 'step-timeout') && ev.result.index === 0));
-    const e0 = this.engines[0];
-    const timeUp = e0.state === 'active' && frame.t - e0.repStartT >= this.decideAfter;
-    if (finished >= 0 || timeUp) {
-      // compare how well each hypothesis explains step 1 so far
-      const score = (i: number) => {
-        const r = this.engines[i].results.find((x) => x.index === 0);
-        return r ? r.score : this.engines[i].currentBestScore;
-      };
-      const s0 = score(0);
-      const s1 = score(1);
-      this.chosen = s1 > s0 ? 1 : s0 > s1 ? 0 : lead;
-      return us[this.chosen];
+    const repT = frame.t - this.engines[0].repStartT;
+    const ends = us.map((u) => u.events.find((ev): ev is StepEnd => ev.type === 'step-complete' || ev.type === 'step-timeout'));
+    const ender = ends.findIndex((x) => x);
+    if (ender >= 0) {
+      // the step ended under at least one hypothesis: compare the two on it
+      const s = [0, 1].map((i) => ends[i]?.result.score ?? this.engines[i].currentBestScore) as [number, number];
+      const w = this.clear(s);
+      if (w !== null) {
+        this.commit(w, step, s, repT);
+        return us[w];
+      }
+      // not clear: the other hypothesis ends the step too, the same way, and both go on
+      ends.forEach((x, i) => {
+        if (!x) us[i].events.push(...this.engines[i].endStepAs(ends[ender]!.result, frame.t));
+      });
+      if (this.engines.every((e) => e.state === 'done')) {
+        const tot = this.engines.map((e) => e.total()) as [number, number];
+        const w2 = tot[1] > tot[0] ? 1 : tot[0] > tot[1] ? 0 : lead;
+        this.commit(w2, -1, tot, repT);
+        return us[w2];
+      }
     }
     // undecided: show the leader's view; only its tips are spoken
     const u = us[lead];

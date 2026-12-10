@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval": "vitest run --config eval/vitest.config.ts",
     "postinstall": "node scripts/setup-assets.mjs",
     "phone": "vite --host --mode phone",
     "phone:preview": "vite build && vite preview --host --mode phone"
