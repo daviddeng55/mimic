@@ -79,6 +79,9 @@ export interface CoachConfig {
    */
   paceRef: number;
   paceMax: number;
+  /** with the camera-angle estimator on, name no mistake before it has fitted this often (up to viewWaitSec into a step) */
+  viewFits: number;
+  viewWaitSec: number;
   /** the learner has started the step once their pose is this far from where they began it,
    *  as a fraction of how far the expert's pose travels in the step (and at least `movedMin`) */
   movedFrac: number;
@@ -125,6 +128,8 @@ export const DEFAULT_COACH: CoachConfig = {
   incompleteFrac: 2.5,
   afterTipSec: 1,
   paceRef: 1.6,
+  viewFits: 4,
+  viewWaitSec: 8,
   paceMax: 3,
   movedFrac: 0.4,
   movedMin: 0.08,
@@ -727,6 +732,8 @@ export class CoachEngine {
     // the long trigger and the step timed out before the 2.5 s gap had passed
     if (t - this.lastMistakeAt < 2.5 || t - this.lastTipAt < this.cfg.afterTipSec) return false;
     if (this.activeTime < Math.max(this.cfg.diagnoseMinSec, this.cfg.diagnoseMinFrac * expertDur)) return false;
+    // through a turned camera every pose looks wrong until the turn is learned
+    if (this.cfg.view && this.view.fits < this.cfg.viewFits && this.activeTime < this.cfg.viewWaitSec) return false;
     if (!this.movedSince) {
       this.trigger = 1;
       // nothing tried since the step began (or since the last tip): give them time to watch the ghost
