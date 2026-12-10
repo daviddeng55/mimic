@@ -26,6 +26,7 @@
   "include": [
     "src",
     "tests",
+    "eval",
     "server",
     "vite.config.ts"
   ]
