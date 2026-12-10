@@ -143,6 +143,35 @@ export function drawBend(ctx: CanvasRenderingContext2D, v: View, d: BendDrawing)
     ctx.stroke();
   }
   ctx.restore();
+  // the correction, like a pose step's arrow: along the scale from the arm to the target ray
+  const miss = d.target - d.angle;
+  if (Number.isFinite(d.angle) && !d.within && Math.abs(miss) > d.tol) {
+    const r = R * 1.12;
+    const a0 = ref + sgn * d.angle * D2R;
+    const a1 = ref + sgn * (d.target - Math.sign(miss) * Math.min(d.tol, Math.abs(miss) / 3)) * D2R;
+    const dir = Math.sign(a1 - a0) || 1;
+    ctx.save();
+    ctx.strokeStyle = COLORS.attn;
+    ctx.fillStyle = COLORS.attn;
+    ctx.lineWidth = 2.5 * dpr;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(V[0], V[1], r, a0, a1, dir < 0);
+    ctx.stroke();
+    // head, tangent to the arc at its end
+    const tip = at(a1, r);
+    const tan = a1 + (dir * Math.PI) / 2;
+    const hl = 11 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(tip[0] + Math.cos(tan) * 3 * dpr, tip[1] + Math.sin(tan) * 3 * dpr);
+    ctx.lineTo(tip[0] - Math.cos(tan - 0.45) * hl, tip[1] - Math.sin(tan - 0.45) * hl);
+    ctx.lineTo(tip[0] - Math.cos(tan + 0.45) * hl, tip[1] - Math.sin(tan + 0.45) * hl);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    const mid = at((a0 + a1) / 2, r + 16 * dpr);
+    tag(ctx, v, mid[0] - 30 * dpr, mid[1], miss > 0 ? `BEND +${Math.round(miss)}°` : `EASE BACK ${Math.round(-miss)}°`, COLORS.attn, 11);
+  }
   if (Number.isFinite(d.angle)) {
     const bis = ref + sgn * (d.angle / 2) * D2R;
     const p = at(bis, R * 0.62 + 30 * dpr);

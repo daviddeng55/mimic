@@ -62,4 +62,11 @@ thing said.
   (`EVAL_SPLIT=holdout`): grading 98.3 %, diagnosis R 78.0 / P 84.6, 1 false alarm. Generalises
   like the tuned skills; its weak spots (hand-open recall, a small step 4) are logged in EVAL.md
   and deliberately not tuned on.
+- Tried a learned mistake decision (softmax over the template costs, trained on dev): dev R 90 /
+  P 94, test 79.5 / 85.5, but the held-out skill fell to 64 / 69 (rules: 78 / 85). Not
+  adopted; the held-out skill did its job. Experiment kept in eval/.
+- Rod teaching: a curved amber arrow along the protractor from the measured arm to the target
+  (`BEND +28°` / `EASE BACK 4°`); the written bend tip follows the live reading and turns into
+  "On target: hold it there" once within tolerance (it used to keep "Bend about 45 degrees
+  more" while the rod sat at 48°).
 

@@ -3,7 +3,7 @@
  * Webcam (or a synthetic demo learner) → MediaPipe Hands → 1€ filter → CoachEngine
  * (streaming DTW per step) → ghost hands, match %, spoken tips, rep log.
  */
-import type { AngleSample } from '../core/angle';
+import { angleTip, type AngleSample } from '../core/angle';
 import type { Calibration } from '../core/calibration';
 import { renderRodScene, rodDemoAngle } from '../core/rodScene';
 import { drawBend, drawBendTarget } from '../ui/drawAngle';
@@ -1442,6 +1442,17 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       setText(angTarget, `${chk.target}° ±${chk.tol}`);
       setText(angDelta, Number.isFinite(delta) ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}°` : '—');
       setText(angHold, `${((ang?.hold ?? 0) * chk.holdSec).toFixed(1)} / ${chk.holdSec.toFixed(1)} s`);
+      // a bend tip must not outlive the bend it was about: within tolerance, the note says hold
+      if (activeTip && ['more', 'less', 'straighten'].includes(activeTip.tip.key)) {
+        if (ang?.within) {
+          activeTip = null;
+          setNote(`On target: hold it there for ${chk.holdSec.toFixed(1)} s.`);
+        } else if (Number.isFinite(val)) {
+          // the written tip follows the live reading (it was spoken once, when it was given)
+          const now = angleTip(val, chk.target, chk.tol);
+          if (now) setText(tipText, now.text);
+        }
+      }
     }
     setText(totalEl, engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—');
     setText(hudOn, mode === 'camera' ? `● ${phoneStream ? 'PHONE' : 'CAM'}` : mode === 'demo' ? '● DEMO' : '');

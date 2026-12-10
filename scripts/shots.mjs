@@ -106,6 +106,15 @@ const SCENES = {
     await until(p, () => /Second skill/.test(document.querySelector('.co-tour-title')?.textContent ?? ''), 70000);
     await sleep(5000);
   },
+  /** the rod chapter mid-bend: the amber correction arrow toward the target */
+  async 'rod-arrow'(p, url) {
+    await p.goto(`${url}/#/coach?demo=tour`);
+    await until(p, () => /Second skill/.test(document.querySelector('.co-tour-title')?.textContent ?? ''), 70000);
+    await until(p, () => {
+      const v = parseFloat(document.querySelector('.co-angle-val')?.textContent ?? '');
+      return v > 12 && v < 35;
+    }, 15000);
+  },
   /** the 60-second demo's end card */
   async 'tour-end'(p, url) {
     await p.goto(`${url}/#/coach?demo=tour`);
