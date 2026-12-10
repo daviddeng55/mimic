@@ -76,6 +76,12 @@ export interface MistakeConfig {
   clearMargin: number;
   /** … and costs no more than this */
   offTrackHard: number;
+  /**
+   * "previous" needs movement late in the attempt: the second half of the window must stray from
+   * the last frame by at least this fraction of the previous step's own range. Less, and the only
+   * movement was the tail of the previous step: the learner has not started this one.
+   */
+  prevLateFrac: number;
 }
 
 export const DEFAULT_MISTAKE: MistakeConfig = {
@@ -87,6 +93,7 @@ export const DEFAULT_MISTAKE: MistakeConfig = {
   tieMargin: 0.02,
   clearMargin: 0.15,
   offTrackHard: 0.65,
+  prevLateFrac: 0.3,
 };
 
 // ---------------------------------------------------------------- hand geometry in feature space
@@ -418,6 +425,15 @@ export interface DiagnoseInput {
   cfg?: MistakeConfig;
 }
 
+/** How far the frames stray from where they start (max feature distance from the first frame). */
+export function excursion(frames: readonly Float32Array[]): number {
+  if (!frames.length) return 0;
+  const a = frames[0];
+  let m = 0;
+  for (const f of frames) m = Math.max(m, frameDistance(a, f));
+  return m;
+}
+
 export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
   const cfg = inp.cfg ?? DEFAULT_MISTAKE;
   if (!inp.learner.length || !inp.templates.length) return null;
@@ -440,9 +456,26 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
       best = t;
     } else if (c < second) second = c;
   }
+  const prevT = inp.templates.find((t) => t.kind === 'previous');
+  const lx = excursion(learner);
+  const px = prevT ? excursion(prevT.frames) : 0;
+  costs['@lx'] = Math.round(lx * 1000) / 1000;
+  costs['@px'] = Math.round(px * 1000) / 1000;
+  const lastF = learner[learner.length - 1];
+  let late = 0;
+  for (let i = Math.floor(learner.length / 2); i < learner.length; i++) late = Math.max(late, frameDistance(learner[i], lastF));
+  costs['@late'] = Math.round(late * 1000) / 1000;
   // holding the start pose and ending there after a movement look alike at the end: when they
   // are nearly as cheap, the template that also explains the movement wins
-  if (best?.kind === 'not-started') {
+  const stillLate = !!prevT && late < cfg.prevLateFrac * px;
+  if (best?.kind === 'previous' && stillLate) {
+    const ns = inp.templates.find((t) => t.kind === 'not-started');
+    if (ns) {
+      best = ns;
+      bestC = costs[ns.id];
+      second = costs[prevT.id];
+    }
+  } else if (best?.kind === 'not-started' && !stillLate) {
     let alt: Template | null = null;
     let altC = Infinity;
     for (const t of inp.templates) {
