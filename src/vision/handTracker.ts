@@ -13,7 +13,7 @@ const CDN_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmark
 
 export type Delegate = 'GPU' | 'CPU';
 
-async function modelUrl(): Promise<string> {
+export async function modelUrl(): Promise<string> {
   try {
     const r = await fetch(LOCAL_MODEL, { method: 'HEAD' });
     if (r.ok && (r.headers.get('content-type') ?? '').indexOf('html') < 0) return LOCAL_MODEL;
