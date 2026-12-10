@@ -71,9 +71,10 @@ const SCENES = {
     await sleep(1500);
   },
   async onboarding(p, url) {
-    await p.eval(() => localStorage.removeItem('mimic.onboarded'));
     await p.goto(`${url}/#/`);
-    await sleep(1500);
+    await p.eval(() => localStorage.removeItem('mimic.onboarded'));
+    await p.eval(() => setTimeout(() => location.reload(), 10));
+    await sleep(2500);
   },
   /** the demo learner making mistakes: waits for a named mistake with its arrow */
   async 'coach-mistake'(p, url) {

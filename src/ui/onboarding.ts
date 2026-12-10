@@ -53,7 +53,23 @@ export async function openOnboarding(): Promise<void> {
     quickBtn.disabled = true;
     finish('#/coach?start=calibrate');
   });
-  const quick = h('div', { class: 'row ob-quick' }, quickBtn, h('span', { class: 'dim', style: 'font-size:12px' }, 'Camera on, 3 s to measure your hands, then the square knot. Or Next to set your name and hands first.'));
+  const tourBtn = h('button', { class: 'btn' }, '▶ 60-second demo');
+  tourBtn.addEventListener('click', async () => {
+    tourBtn.disabled = true;
+    try {
+      await ensureSampleClass();
+    } catch {
+      /* storage unavailable: the demo still runs */
+    }
+    finish('#/coach?demo=tour');
+  });
+  const quick = h(
+    'div',
+    { class: 'row ob-quick' },
+    quickBtn,
+    tourBtn,
+    h('span', { class: 'dim', style: 'font-size:12px' }, 'Camera on, 3 s to measure your hands, then the square knot. No camera? The demo runs by itself. Next sets your name and hands first.'),
+  );
 
   const pages: (() => HTMLElement[])[] = [
     () => [
@@ -122,7 +138,9 @@ export async function openOnboarding(): Promise<void> {
     stepNo.textContent = `${String(page + 1).padStart(2, '0')} / ${String(pages.length).padStart(2, '0')}`;
     back.hidden = page === 0;
     next.hidden = page === pages.length - 1;
-    (page === 1 ? nameIn : next.hidden ? (body.querySelector('.btn.primary') as HTMLElement) : next)?.focus();
+    // one primary action per page: on the first page that is "Start practising now"
+    next.classList.toggle('primary', page !== 0);
+    (page === 0 ? quickBtn : page === 1 ? nameIn : next.hidden ? (body.querySelector('.btn.primary') as HTMLElement) : next)?.focus();
   }
 
   function finish(hash: string | null): void {

@@ -20,4 +20,18 @@ export async function run(t) {
   await t.sleep(600);
   const st = await p.eval(() => ({ tour: !!document.querySelector('.co-tour'), pack: document.querySelector('select[aria-label="Skill pack"]').value, hud: document.querySelector('.stage-hud span').textContent }));
   t.check(!st.tour && st.pack === 'demo-square-knot' && /IDLE/.test(st.hud), `closed: back to the knot, idle (${JSON.stringify(st)})`);
+  await leaving(t);
+}
+
+// Leaving mid-demo (during the rod chapter) leaves the knot active, not the rod.
+async function leaving(t) {
+  const p = await t.device('leaver');
+  await p.goto(`${t.url}/#/coach?demo=tour`);
+  await t.until(async () => /Second skill/.test(await p.eval(() => document.querySelector('.co-tour-title')?.textContent ?? '')), { what: 'the rod chapter', timeout: 60000 });
+  await p.eval(() => (location.hash = '#/history'));
+  await t.sleep(500);
+  await p.eval(() => (location.hash = '#/coach'));
+  await t.sleep(1200);
+  const pack = await p.eval(() => document.querySelector('select[aria-label="Skill pack"]').value);
+  t.check(pack === 'demo-square-knot', `back on the coach after leaving the demo: ${pack}`);
 }

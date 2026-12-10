@@ -1450,7 +1450,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       lastHudStats = now;
       const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';
       const lat = mode === 'camera' && latency.count ? ` · LAT ${latency.stats().p50.toFixed(0)} MS` : '';
-      setText(hudStats, ` · ${fps.toFixed(1)} FPS${det}${lat} · MATCH ${matchMs.toFixed(2)} MS`);
+      setText(hudStats, mode === 'idle' ? '' : ` · ${fps.toFixed(1)} FPS${det}${lat} · MATCH ${matchMs.toFixed(2)} MS`);
     }
     const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
     const ungraded = lastUpdate?.graded === false && engine.state === 'active';
@@ -1798,6 +1798,11 @@ export async function mount(root: HTMLElement): Promise<() => void> {
 
   return () => {
     disposed = true;
+    // leaving mid-demo: the knot is the active skill again, not whatever chapter the demo was on
+    if (tour) {
+      stopTour();
+      if (base.id !== demoPack().id) chooseActive(demoPack().id);
+    }
     void endRep();
     stopAll();
     cancelAnimationFrame(insetRaf);
