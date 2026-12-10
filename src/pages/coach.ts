@@ -55,12 +55,12 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let learner: Learner = await currentLearner();
   const conv = new SideConvention();
   if (learner.calibration) conv.preset(learner.calibration.swapped);
-  let engine = makeEngine();
-  /** what the learner is coached against right now (follows the handedness decision) */
-  const P = (): SkillPack => engine.pack;
   /** camera-angle estimators, kept across reps of one pack from one camera */
   let views: [ViewEstimator, ViewEstimator] = [new ViewEstimator(), new ViewEstimator()];
   let viewsFor = '';
+  let engine = makeEngine();
+  /** what the learner is coached against right now (follows the handedness decision) */
+  const P = (): SkillPack => engine.pack;
   function makeEngine(): HandedCoach {
     if (viewsFor !== base.id) {
       viewsFor = base.id;
