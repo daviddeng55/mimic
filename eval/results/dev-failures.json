@@ -1,13 +1,28 @@
 [
  {
+  "id": "dev-hand-signs-014",
+  "skill": "hand-signs",
+  "expert": "signs-a",
+  "step": 2,
+  "kind": "right",
+  "error": "false fail",
+  "completed": true,
+  "score": 54.5,
+  "attempts": 1,
+  "handed": "right",
+  "mirror": false,
+  "aspect": 1.33,
+  "fps": 24
+ },
+ {
   "id": "dev-hand-signs-019",
   "skill": "hand-signs",
   "expert": "signs-b",
-  "step": 4,
-  "kind": "skip",
+  "step": 2,
+  "kind": "wrong-finger",
   "error": "false pass",
   "completed": true,
-  "score": 64.1,
+  "score": 87,
   "attempts": 1,
   "handed": "right",
   "mirror": false,
@@ -28,6 +43,21 @@
   "mirror": false,
   "aspect": 1.33,
   "fps": 20
+ },
+ {
+  "id": "dev-hand-signs-029",
+  "skill": "hand-signs",
+  "expert": "signs-b",
+  "step": 2,
+  "kind": "flip-palm",
+  "error": "false pass",
+  "completed": true,
+  "score": 76.1,
+  "attempts": 0,
+  "handed": "right",
+  "mirror": false,
+  "aspect": 1.33,
+  "fps": 30
  },
  {
   "id": "dev-hand-signs-039",

@@ -219,11 +219,31 @@ export function closestApproach(sp: StepSpan, a: AttemptKeys): number {
   return best;
 }
 
+/**
+ * Eval set v3: a mistake other than "static" must also, somewhere on its path, be clearly away from
+ * standing still at the step's start. An open hand on "make a fist" (which starts open) or skipping
+ * a step whose next end is next to this start looks the same as not starting: no coach can name it.
+ */
+export const WRONG_MIN_DEPART = 1;
+
+/** The largest gap between the step's start pose and the poses an attempt passes through. */
+export function departure(sp: StepSpan, a: AttemptKeys): number {
+  let m = 0;
+  let prev = sp.start;
+  for (const p of [a.from, ...a.keys.map((kf) => kf.pose)]) {
+    for (let i = 1; i <= 20; i++) m = Math.max(m, twoGap(lerpTwo(prev, p, i / 20), sp.start));
+    prev = p;
+  }
+  return m;
+}
+
 export function wrongApplies(skill: SkillScript, k: number, kind: WrongKind): boolean {
   if (!skill.wrongKinds.includes(kind)) return false;
   const a = behaviourKeys(skill, k, kind);
   if (!a) return false;
-  return closestApproach(stepSpan(skill, k), a) >= WRONG_MIN_GAP;
+  const sp = stepSpan(skill, k);
+  if (kind !== 'static' && departure(sp, a) < WRONG_MIN_DEPART) return false;
+  return closestApproach(sp, a) >= WRONG_MIN_GAP;
 }
 
 // ---------------------------------------------------------------- motion player

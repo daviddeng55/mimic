@@ -1,5 +1,20 @@
 [
  {
+  "id": "test-square-knot-067",
+  "skill": "square-knot",
+  "expert": "knot-d",
+  "step": 2,
+  "kind": "right",
+  "error": "false fail",
+  "completed": true,
+  "score": 59,
+  "attempts": 1,
+  "handed": "right",
+  "mirror": false,
+  "aspect": 0.75,
+  "fps": 30
+ },
+ {
   "id": "test-hand-signs-004",
   "skill": "hand-signs",
   "expert": "signs-c",
@@ -22,7 +37,7 @@
   "kind": "static",
   "error": "false pass",
   "completed": true,
-  "score": 77.7,
+  "score": 77.9,
   "attempts": 0,
   "handed": "left",
   "mirror": true,
@@ -75,21 +90,6 @@
   "fps": 24
  },
  {
-  "id": "test-hand-signs-030",
-  "skill": "hand-signs",
-  "expert": "signs-c",
-  "step": 4,
-  "kind": "right",
-  "error": "false fail",
-  "completed": true,
-  "score": 55.3,
-  "attempts": 0,
-  "handed": "right",
-  "mirror": false,
-  "aspect": 0.56,
-  "fps": 30
- },
- {
   "id": "test-hand-signs-043",
   "skill": "hand-signs",
   "expert": "signs-d",
@@ -108,26 +108,11 @@
   "id": "test-hand-signs-049",
   "skill": "hand-signs",
   "expert": "signs-d",
-  "step": 2,
-  "kind": "flip-palm",
-  "error": "false pass",
-  "completed": true,
-  "score": 85.5,
-  "attempts": 0,
-  "handed": "right",
-  "mirror": false,
-  "aspect": 0.56,
-  "fps": 30
- },
- {
-  "id": "test-hand-signs-049",
-  "skill": "hand-signs",
-  "expert": "signs-d",
   "step": 4,
   "kind": "open-hand",
   "error": "false pass",
   "completed": true,
-  "score": 71.3,
+  "score": 69,
   "attempts": 0,
   "handed": "right",
   "mirror": false,
@@ -150,6 +135,21 @@
   "fps": 30
  },
  {
+  "id": "test-hand-signs-054",
+  "skill": "hand-signs",
+  "expert": "signs-c",
+  "step": 1,
+  "kind": "skip",
+  "error": "false pass",
+  "completed": true,
+  "score": 85.7,
+  "attempts": 1,
+  "handed": "left",
+  "mirror": true,
+  "aspect": 1.78,
+  "fps": 30
+ },
+ {
   "id": "test-hand-signs-057",
   "skill": "hand-signs",
   "expert": "signs-d",
@@ -162,6 +162,21 @@
   "handed": "right",
   "mirror": false,
   "aspect": 1.33,
+  "fps": 30
+ },
+ {
+  "id": "test-hand-signs-059",
+  "skill": "hand-signs",
+  "expert": "signs-d",
+  "step": 2,
+  "kind": "static",
+  "error": "false pass",
+  "completed": true,
+  "score": 80.1,
+  "attempts": 1,
+  "handed": "right",
+  "mirror": false,
+  "aspect": 1.78,
   "fps": 30
  },
  {

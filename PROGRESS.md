@@ -28,6 +28,7 @@ thing said.
 | 07:01 | 6547175 | loop 7: a generic tip no longer blocks the long-attempt diagnosis (it fired at ~10 s and the step timed out at 12 s with nothing named) | 99.5 / 98.8 | 83.4 / 85.5 | 81.9 / 85.7 | 93.8 / 91.8 |
 | 07:08 | a1a7a4a | loop 8: a tip is no longer dropped when the handedness lead changes on its frame | 99.5 / 98.8 | 84.1 / 84.9 | 82.5 / 85.2 | 94.0 / 92.1 |
 | 07:19 | 48808e1 | loop 9: "nearly" needs the right movement to fit well (≤ 0.3), else off-track | 99.5 / 98.8 | 85.1 / 85.1 | 83.3 / 84.7 | 94.3 / 92.4 |
+| 07:33 | (this) | eval set v3: two behaviour/step pairs that cannot be told from not starting dropped (same coach) | 99.3 / 98.7 | 85.6 / 85.6 | 85.1 / 86.7 | 94.3 / 93.2 |
 
 ## Log
 
