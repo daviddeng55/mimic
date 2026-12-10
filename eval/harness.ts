@@ -24,7 +24,7 @@ export type Profile = 'clean' | 'mixed' | 'all-wrong';
 
 export interface AttemptSpec {
   id: string;
-  split: 'dev' | 'test';
+  split: 'dev' | 'test' | 'holdout';
   skill: string;
   expert: string;
   profile: Profile;

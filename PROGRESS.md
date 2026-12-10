@@ -58,4 +58,8 @@ thing said.
   reversed-step template explained those attempts far better than the step itself, but a
   runner-up (often "previous") was within the clarity margin. A reversed step that beats the
   right one by ≥ 0.25 is now named. wrong-way recall 64 → 76 % (dev).
+- Held-out skill (06:10): added **fold**, a fifth-hour skill nothing was tuned on
+  (`EVAL_SPLIT=holdout`): grading 98.3 %, diagnosis R 78.0 / P 84.6, 1 false alarm. Generalises
+  like the tuned skills; its weak spots (hand-open recall, a small step 4) are logged in EVAL.md
+  and deliberately not tuned on.
 

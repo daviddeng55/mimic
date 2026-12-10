@@ -2,7 +2,7 @@
  * `npm run eval` — runs the grading eval and writes the results into EVAL.md.
  *
  * Environment:
- *   EVAL_SPLIT   dev | test | both (default both)
+ *   EVAL_SPLIT   dev | test | holdout | both (default both = dev + test)
  *   EVAL_N       attempts per skill and split (default 80)
  *   EVAL_ONLY    only attempts whose id contains this text
  *   EVAL_WRITE   0 = print only, do not touch EVAL.md or eval/results
@@ -24,7 +24,7 @@ import { clusters, computeMetrics, diagMetrics, EXPECTED, failures, renderResult
 import { buildExpertPack } from '../src/sim/skills';
 
 const env = process.env;
-const SPLITS: Split[] = env.EVAL_SPLIT === 'dev' ? ['dev'] : env.EVAL_SPLIT === 'test' ? ['test'] : ['dev', 'test'];
+const SPLITS: Split[] = env.EVAL_SPLIT === 'dev' ? ['dev'] : env.EVAL_SPLIT === 'test' ? ['test'] : env.EVAL_SPLIT === 'holdout' ? ['holdout'] : ['dev', 'test'];
 const N = Number(env.EVAL_N ?? 80);
 const ONLY = env.EVAL_ONLY ?? '';
 const WRITE = env.EVAL_WRITE !== '0' && !ONLY && N === 80 && SPLITS.length === 2 && !OVERRIDDEN;

@@ -194,7 +194,56 @@ export function wrapSkill(): SkillScript {
   };
 }
 
-export const SKILLS: readonly SkillScript[] = [squareKnotSkill(), handSignsSkill(), wrapSkill()];
+/**
+ * Held out: never used to tune anything. Two hands fold a cloth: grip the near corners, lift
+ * them together, fold over (wrists turn), let go and press flat, smooth outwards.
+ */
+export function foldSkill(): SkillScript {
+  const hand = (side: 'L' | 'R', o: Partial<HandPose> = {}): HandPose => ({ x: side === 'L' ? 1.3 : 0.5, y: 0.66, size: 0.14, yaw: 0, pitch: 1.0, roll: side === 'L' ? -0.2 : 0.2, curl: OPEN, spread: 1, ...o });
+  const both = (l: Partial<HandPose>, r: Partial<HandPose>): TwoHandPose => ({ L: hand('L', l), R: hand('R', r) });
+  const hold = (pose: TwoHandPose): Keyframe => ({ dur: 0.8, pose, hold: true });
+  const start = both({}, {});
+  const k1 = both({ curl: PINCH, spread: 0.6 }, { curl: PINCH, spread: 0.6 });
+  const k2 = both({ x: 1.08, y: 0.46, curl: PINCH, spread: 0.6, pitch: 0.6 }, { x: 0.72, y: 0.46, curl: PINCH, spread: 0.6, pitch: 0.6 });
+  const k3 = both({ x: 1.05, y: 0.6, curl: PINCH, spread: 0.6, pitch: 0.2, roll: -1.0 }, { x: 0.75, y: 0.6, curl: PINCH, spread: 0.6, pitch: 0.2, roll: 1.0 });
+  const k4 = both({ x: 1.05, y: 0.64, pitch: 1.1, roll: -0.2 }, { x: 0.75, y: 0.64, pitch: 1.1, roll: 0.2 });
+  const k5 = both({ x: 1.34, y: 0.64, pitch: 1.1, roll: -0.3, spread: 1.3 }, { x: 0.46, y: 0.64, pitch: 1.1, roll: 0.3, spread: 1.3 });
+  const mid = (a: TwoHandPose, b: TwoHandPose): TwoHandPose => {
+    const m = (p: HandPose, q: HandPose): HandPose => ({ ...q, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, pitch: (p.pitch + q.pitch) / 2, roll: (p.roll + q.roll) / 2, yaw: (p.yaw + q.yaw) / 2, spread: (p.spread + q.spread) / 2, curl: p.curl.map((c, i) => (c + q.curl[i]) / 2) as HandPose['curl'] });
+    return { L: m(a.L!, b.L!), R: m(a.R!, b.R!) };
+  };
+  const keys: Keyframe[] = [
+    { dur: 0, pose: start },
+    { dur: 1, pose: start, hold: true },
+    { dur: 0.45, pose: mid(start, k1) },
+    { dur: 0.45, pose: k1 },
+    hold(k1),
+    { dur: 0.5, pose: mid(k1, k2) },
+    { dur: 0.5, pose: k2 },
+    hold(k2),
+    { dur: 0.5, pose: mid(k2, k3) },
+    { dur: 0.5, pose: k3 },
+    hold(k3),
+    { dur: 0.45, pose: mid(k3, k4) },
+    { dur: 0.45, pose: k4 },
+    hold(k4),
+    { dur: 0.5, pose: mid(k4, k5) },
+    { dur: 0.5, pose: k5 },
+    hold(k5),
+  ];
+  return {
+    id: 'fold',
+    name: 'Fold a cloth (held out)',
+    keys,
+    stepEnds: [3, 6, 9, 12, 15],
+    labels: ['Pinch both near corners', 'Lift them together', 'Fold over', 'Let go and press flat', 'Smooth outwards'],
+    hands: ['L', 'R'],
+    wrongKinds: ['static', 'half', 'wrong-direction', 'skip', 'repeat-prev', 'open-hand', 'flip-palm', 'freeze-hand', 'wave'],
+  };
+}
+
+/** The last skill (fold) is held out: it has experts only in the holdout split. */
+export const SKILLS: readonly SkillScript[] = [squareKnotSkill(), handSignsSkill(), wrapSkill(), foldSkill()];
 
 export function skillById(id: string): SkillScript {
   const s = SKILLS.find((x) => x.id === id);

@@ -9,7 +9,8 @@ import type { AttemptSpec, Profile } from './harness';
 import { pick, uniform, wrongApplies, type CameraSpec, type HumanSpec, type Rand, type StepPlan } from '../src/sim/sim';
 import { SKILLS, WRONG_KINDS, type ExpertSpec, type SkillScript, type WrongKind } from '../src/sim/skills';
 
-export type Split = 'dev' | 'test';
+/** dev: tuning · test: checked, not tuned on · holdout: a skill nothing was ever tuned on */
+export type Split = 'dev' | 'test' | 'holdout';
 
 export const EXPERTS: Record<Split, ExpertSpec[]> = {
   dev: [
@@ -27,6 +28,10 @@ export const EXPERTS: Record<Split, ExpertSpec[]> = {
     { id: 'signs-d', skill: 'hand-signs', seed: 73, noise: 0.003 },
     { id: 'wrap-c', skill: 'wrap', seed: 79, finger: 0.95 },
     { id: 'wrap-d', skill: 'wrap', seed: 83, noise: 0.003 },
+  ],
+  holdout: [
+    { id: 'fold-a', skill: 'fold', seed: 89 },
+    { id: 'fold-b', skill: 'fold', seed: 97, finger: 1.05, noise: 0.003 },
   ],
 };
 
@@ -115,10 +120,11 @@ export function samplePlan(r: Rand, skill: SkillScript): { profile: Profile; pla
 }
 
 export function buildEvalSet(split: Split, perSkill = 80): AttemptSpec[] {
-  const r = mulberry32(split === 'dev' ? 1001 : 2002);
+  const r = mulberry32(split === 'dev' ? 1001 : split === 'test' ? 2002 : 3003);
   const out: AttemptSpec[] = [];
   for (const skill of SKILLS) {
     const experts = EXPERTS[split].filter((e) => e.skill === skill.id);
+    if (!experts.length) continue; // a skill this split does not cover (the holdout skill, in dev/test)
     for (let i = 0; i < perSkill; i++) {
       const { profile, plan } = samplePlan(r, skill);
       out.push({
