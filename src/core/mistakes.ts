@@ -423,6 +423,8 @@ export interface DiagnoseInput {
   label: string;
   ctx?: TipContext;
   cfg?: MistakeConfig;
+  /** the learner never held still during the attempt (diagnosed on the long timer): not "not started" */
+  moving?: boolean;
 }
 
 /** How far the frames stray from where they start (max feature distance from the first frame). */
@@ -450,6 +452,9 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
       rightC = c;
       continue;
     }
+    // someone who kept moving for the whole attempt has started; holding the start pose only
+    // matches the moments they pass back through it
+    if (inp.moving && t.kind === 'not-started') continue;
     if (c < bestC) {
       second = bestC;
       bestC = c;
@@ -465,12 +470,15 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
   let late = 0;
   for (let i = Math.floor(learner.length / 2); i < learner.length; i++) late = Math.max(late, frameDistance(learner[i], lastF));
   costs['@late'] = Math.round(late * 1000) / 1000;
+  const rightT = inp.templates.find((t) => t.kind === 'right');
+  const rx = rightT ? excursion(rightT.frames) : 0;
+  costs['@rx'] = Math.round(rx * 1000) / 1000;
   // holding the start pose and ending there after a movement look alike at the end: when they
   // are nearly as cheap, the template that also explains the movement wins
   const stillLate = !!prevT && late < cfg.prevLateFrac * px;
   if (best?.kind === 'previous' && stillLate) {
     const ns = inp.templates.find((t) => t.kind === 'not-started');
-    if (ns) {
+    if (ns && !inp.moving) {
       best = ns;
       bestC = costs[ns.id];
       second = costs[prevT.id];

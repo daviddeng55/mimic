@@ -12,14 +12,15 @@ thing said.
 
 | time | commit | change | grading dev / test | diagnosis dev (R / P) | diagnosis test (R / P) | coach dev / test |
 |---|---|---|---:|---:|---:|---:|
-| 04:05 | a58886e | merged grading-eval, perf-bugs, phone-editor, robot-export | 99.3 / 98.7 | — | — | — |
-| 04:20 | 2354dd2 | mistake diagnosis (counterfactual templates) + per-mistake eval | 99.3 / 98.7 | 69.9 / 74.1 | — | 88.9 / — |
-| 04:35 | f8044e0 | settle/tie/off-track tuning (D2–D3) | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
-| 04:55 | a409b0f | correction arrow on the ghost, ghost replays the step after a mistake | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
-| 04:15* | 6d2aece | never grade on bad tracking (needed hand missing / low confidence) | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
-| 04:35 | 0a14f86 | mistakes demo learner (closed loop) | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
-| 05:00 | 585903f | first minute (one-click start), 60-second demo mode, HUD merge fix | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
-| 05:10 | next | loop 1: "previous" needs late movement (static → previous was the worst cell) | 99.4 / 98.7 | 79.5 / 81.3 | 77.3 / 82.6 | 91.9 / 89.8 |
+| 04:04 | a58886e | merged grading-eval, perf-bugs, phone-editor, robot-export | 99.3 / 98.7 | — | — | — |
+| 04:16 | 2354dd2 | mistake diagnosis (counterfactual templates) + per-mistake eval | 99.3 / 98.7 | 69.9 / 74.1 | — | 88.9 / — |
+| 04:22 | f8044e0 | settle/tie/off-track tuning (D2–D3) | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
+| 04:27 | a409b0f | correction arrow on the ghost, ghost replays the step after a mistake | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
+| 04:30 | 6d2aece | never grade on bad tracking (needed hand missing / low confidence) | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
+| 04:33 | 0a14f86 | mistakes demo learner (closed loop) | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
+| 04:49 | 585903f | first minute (one-click start), 60-second demo mode, HUD merge fix | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
+| 04:53 | b3623a0 | loop 1: "previous" needs late movement (static → previous was the worst cell) | 99.4 / 98.7 | 79.5 / 81.3 | 77.3 / 82.6 | 91.9 / 89.8 |
+| 05:05 | next | loop 2: no "not started" for a learner who kept moving (wrong-direction → not-started) | 99.4 / 98.7 | 80.2 / 82.0 | 78.3 / 83.7 | 92.2 / 90.2 |
 
 ## Log
 
@@ -29,8 +30,6 @@ thing said.
   coach.ts (worker hand tracking + latency meter merged with the expert clip/Watch; the worker
   path now respects Watch's pause), phone reconnect + worker start. 295 tests pass.
 
-- Times before 04:15 were estimated from commit order; the clock read 04:31 when checked, so
-  the earlier rows' times are approximate (marked *).
 - Phase 3: latency measured with `scripts/profile-coach.mjs` (worker path, GPU): frame →
   feedback p50 15 ms / p95 32 ms; with the CPU throttled 4×, p50 27 ms / p95 29 ms; no long
   tasks. A diagnosis costs ~5 ms (14 templates), templates ~4.5 ms once per step. One click
@@ -39,4 +38,7 @@ thing said.
 - Loop 1: worst cell was static → "previous" (16 on dev). A learner who never starts still
   shows the tail of the previous step at the start of the window; the fix asks for movement in
   the window's second half before calling it "previous".
+- Loop 2: wrong-direction had the lowest recall (62 %); 7 of its misses were "not started" on
+  the long timer: the learner went back and forth and the start-pose template matched the
+  moments they passed the start. A learner who never held still is not called "not started".
 

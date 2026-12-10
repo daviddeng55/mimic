@@ -672,6 +672,7 @@ export class CoachEngine {
       label: this.pack.steps[i].label,
       ctx: this.tipCtx,
       cfg: this.cfg.mistake,
+      moving: this.trigger === 3,
     });
     if (!m) return null;
     // "start the move" only once they have had time to watch the ghost and begin
