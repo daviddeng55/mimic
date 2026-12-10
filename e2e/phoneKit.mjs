@@ -26,7 +26,7 @@ export const qrRoom = (lp) => lp.eval(() => (document.querySelector('.co-qr')?.h
 export const coaching = (lp) =>
   lp.eval(async () => {
     const v = document.querySelector('.co-video');
-    if (!document.querySelector('.co-qr').hidden || !v.srcObject || !/PHONE/.test(document.querySelector('.stage-hud span').textContent)) return false;
+    if (!document.querySelector('.co-qr').hidden || !v.srcObject || !/● PHONE/.test(document.querySelector('.stage-hud span').textContent)) return false;
     const t0 = v.currentTime;
     await new Promise((r) => setTimeout(r, 250));
     return v.currentTime > t0;
@@ -94,4 +94,17 @@ export class HandTracker {
     return seq[lo].hands.map((h) => ({ side: h.side, score: h.score, lm: h.lm.slice() }));
   }
   close() {}
+}
+export async function modelUrl() { return '/mediapipe/hand_landmarker.task'; }`;
+
+/** The hand-tracking worker is unavailable: the coach falls back to the main-thread tracker (stubbed above). */
+export const NO_WORKER = `
+export class HandSource {
+  static async create() { throw new Error('worker disabled by the e2e stub'); }
 }`;
+
+/** Synthetic hands instead of MediaPipe on the laptop page (call before it loads). */
+export async function stubTracking(lp) {
+  await lp.route('*/src/vision/handTracker.ts*', SYNTHETIC_TRACKER);
+  await lp.route('*/src/vision/handSource.ts*', NO_WORKER);
+}

@@ -553,8 +553,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     stopAll();
     empty.hidden = true;
     result.hidden = true;
-    hudL.textContent = 'WAITING FOR THE PHONE';
+    // the HUD's own nodes (paintHud) say "WAITING FOR THE PHONE" while a receiver waits
     hudR.textContent = '';
+    renderSide(true);
     const rx = new PhoneReceiver(room ?? recallRoom()?.room);
     receiver = rx;
     rememberRoom(rx.room, true);
@@ -1305,7 +1306,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     }
     setText(totalEl, engine.results.length ? `${fmtPct(done ? engine.total() : engine.runningTotal())} %` : '—');
     setText(hudOn, mode === 'camera' ? `● ${phoneStream ? 'PHONE' : 'CAM'}` : mode === 'demo' ? '● DEMO' : '');
-    setText(hudMode, mode === 'camera' ? (calPanel ? ' CALIBRATION' : '') : mode === 'demo' ? ` ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : 'IDLE');
+    setText(hudMode, mode === 'camera' ? (calPanel ? ' CALIBRATION' : '') : mode === 'demo' ? ` ${calPanel ? 'CALIBRATION' : demoKind.toUpperCase()}` : receiver ? 'WAITING FOR THE PHONE' : 'IDLE');
     if (force || now - lastHudStats >= 250) {
       lastHudStats = now;
       const det = mode === 'camera' ? ` · DET ${detMs.toFixed(1)} MS` : '';

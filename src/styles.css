@@ -2291,6 +2291,17 @@ td.in-hotcol {
   color: var(--ink-2);
 }
 
+.ob-quick {
+  margin-top: 18px;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ob-quick .dim {
+  max-width: 44ch;
+}
+
 .ob-note .label {
   color: var(--good);
 }

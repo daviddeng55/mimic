@@ -47,6 +47,14 @@ export async function openOnboarding(): Promise<void> {
     h('div', { class: 'row ob-foot' }, back, h('span', { style: 'flex:1' }), next),
   );
 
+  // the fastest way in: camera on, 3-second calibration, coaching (defaults for the rest)
+  const quickBtn = h('button', { class: 'btn primary' }, 'Start practising now');
+  quickBtn.addEventListener('click', () => {
+    quickBtn.disabled = true;
+    finish('#/coach?start=calibrate');
+  });
+  const quick = h('div', { class: 'row ob-quick' }, quickBtn, h('span', { class: 'dim', style: 'font-size:12px' }, 'Camera on, 3 s to measure your hands, then the square knot. Or Next to set your name and hands first.'));
+
   const pages: (() => HTMLElement[])[] = [
     () => [
       h('h2', { class: 'ob-title' }, 'Learn a hand skill from one expert video.'),
@@ -58,6 +66,7 @@ export async function openOnboarding(): Promise<void> {
         h('li', {}, h('b', {}, 'Review. '), 'See your progress rep by rep. Instructors see the whole class, replay any rep and export the data.'),
       ),
       h('p', { class: 'ob-note' }, h('span', { class: 'label' }, 'PRIVACY ▸ '), 'Everything runs on this device. Camera frames are never uploaded; nothing is saved unless you say so on the next page.'),
+      quick,
     ],
     () => [
       h('h2', { class: 'ob-title' }, 'Who is practising?'),
@@ -71,14 +80,14 @@ export async function openOnboarding(): Promise<void> {
         'div',
         { class: 'ob-choices' },
         choice('A', 'Calibrate and practise', 'Turns on your camera, measures your hands for 3 seconds, then coaches the square knot.', 'Calibrate', () => finish('#/coach?start=calibrate')),
-        choice('B', 'Watch the demo', 'No camera needed: a simulated learner ties the knot while the coach scores it. Also loads a sample class for the instructor sheet.', 'Start demo', async () => {
+        choice('B', 'Watch the demo', 'No camera needed: a simulated learner ties the knot and makes mistakes; the coach names each one, points at it, and the learner fixes it. Also loads a sample class for the instructor sheet.', 'Start demo', async () => {
           try {
             await ensureSampleClass();
           } catch {
             /* storage unavailable: the demo still runs */
           }
           // a left-hander's demo learner ties the mirror image, so the demo fits their setting
-          finish(hands === 'left' ? '#/coach?demo=lefty' : '#/coach?demo=good');
+          finish(hands === 'left' ? '#/coach?demo=lefty' : '#/coach?demo=mistakes');
         }),
         choice('C', 'Look around first', 'Go to the index sheet. Everything is reachable from the tabs at the top.', 'Close', () => finish(null)),
       ),

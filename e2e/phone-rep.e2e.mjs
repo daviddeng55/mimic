@@ -1,11 +1,11 @@
 // A rep survives a phone drop. Synthetic hands (the fixture's good learner) stand in for
 // MediaPipe, so the coach really progresses through the steps on the phone's stream.
-import { pair, phoneStep, reps, SYNTHETIC_TRACKER } from './phoneKit.mjs';
+import { pair, phoneStep, reps, stubTracking } from './phoneKit.mjs';
 
 export async function run(t) {
   const { lp, ph } = await pair(t, {
     laptopInit: [() => localStorage.setItem('mimic.consent.v1', 'yes')],
-    setup: (lp) => lp.route('*/src/vision/handTracker.ts*', SYNTHETIC_TRACKER),
+    setup: (lp) => stubTracking(lp),
   });
   await t.until(async () => /^[2-4]\//.test(await phoneStep(ph)), { what: 'the learner past step 1', timeout: 45000 });
   const before = await phoneStep(ph);

@@ -34,7 +34,7 @@ function freePort() {
 export async function startVite({ port, mode, preview = false, host = false } = {}) {
   port ??= await freePort();
   const bin = join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'vite.cmd' : 'vite');
-  const args = [...(preview ? ['preview'] : []), '--port', String(port), '--strictPort', ...(mode ? ['--mode', mode] : []), ...(host ? ['--host'] : [])];
+  const args = [...(preview ? ['preview'] : []), '--port', String(port), '--strictPort', ...(preview ? [] : ['--bypass-lock']), ...(mode ? ['--mode', mode] : []), ...(host ? ['--host'] : [])];
   const proc = spawn(bin, args, { cwd: root, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } });
   let out = '';
   return await new Promise((res, rej) => {
