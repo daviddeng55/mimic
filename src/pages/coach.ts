@@ -1272,7 +1272,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       setText(hudStats, ` · ${fps.toFixed(1)} FPS${det}${lat} · MATCH ${matchMs.toFixed(2)} MS`);
     }
     const hd = engine.mode === 'auto' ? (engine.handed ? `AUTO→${engine.handed.toUpperCase()}` : 'AUTO…') : engine.mode.toUpperCase();
-    setText(hudR, `HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`);
+    const ungraded = lastUpdate?.graded === false && engine.state === 'active';
+    setText(hudR, `${ungraded ? 'NOT GRADED · TRACKING UNSURE · ' : ''}HANDS ${lastHands.length}/2 · ${hd}${conv.swapped ? ' · L/R SWAPPED' : ''}`);
+    hudR.classList.toggle('warn', ungraded);
     sendPhoneStatus();
   }
 

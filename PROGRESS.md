@@ -14,7 +14,9 @@ thing said.
 |---|---|---|---:|---:|---:|---:|
 | 04:05 | a58886e | merged grading-eval, perf-bugs, phone-editor, robot-export | 99.3 / 98.7 | — | — | — |
 | 04:20 | 2354dd2 | mistake diagnosis (counterfactual templates) + per-mistake eval | 99.3 / 98.7 | 69.9 / 74.1 | — | 88.9 / — |
-| 04:35 | next | settle/tie/off-track tuning (D2–D3) | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
+| 04:35 | f8044e0 | settle/tie/off-track tuning (D2–D3) | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
+| 04:55 | a409b0f | correction arrow on the ghost, ghost replays the step after a mistake | 99.3 / 98.7 | 78.2 / 79.2 | 76.7 / 81.2 | 91.5 / 89.6 |
+| 05:05 | next | never grade on bad tracking (needed hand missing / low confidence) | 99.4 / 98.7 | 77.5 / 79.3 | 75.3 / 80.3 | 91.3 / 88.9 |
 
 ## Log
 

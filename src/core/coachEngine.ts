@@ -67,6 +67,14 @@ export interface CoachConfig {
   movedFrac: number;
   movedMin: number;
   mistake: MistakeConfig;
+  /**
+   * Never grade on bad tracking: a frame is not matched (no progress, no score, no diagnosis)
+   * when a hand the step needs is missing, or a hand's detection confidence is below this.
+   * Time still runs, so hiding a hand cannot stall a step forever.
+   */
+  gradeMinScore: number;
+  /** a hand is needed in a step if the expert shows it in at least this fraction of the step's frames */
+  needFrac: number;
 }
 
 export const DEFAULT_COACH: CoachConfig = {
@@ -97,6 +105,8 @@ export const DEFAULT_COACH: CoachConfig = {
   movedFrac: 0.4,
   movedMin: 0.08,
   mistake: DEFAULT_MISTAKE,
+  gradeMinScore: 0.6,
+  needFrac: 0.8,
 };
 
 export type CoachEvent =
@@ -118,6 +128,8 @@ export interface CoachUpdate {
   /** 0..100 if the step ended now */
   stepScore: number;
   handsVisible: number;
+  /** false while tracking is too unsure to grade (a hand the step needs is missing, or low confidence) */
+  graded?: boolean;
   events: CoachEvent[];
   dtw: StreamState | null;
   /** angle steps only */
@@ -179,6 +191,10 @@ export class CoachEngine {
   private lastFreshT = -Infinity;
   // mistake diagnosis
   private templates: (Template[] | null)[] = [];
+  /** hands each step needs (the expert shows them in most of its frames) */
+  private needs: Side[][] = [];
+  /** consecutive ungraded frames (tracking too unsure) */
+  private ungraded = 0;
   /** how far the expert's pose travels from its start in each step (frame distance) */
   private excursion: number[] = [];
   private attempt: Float32Array[] = [];
@@ -393,6 +409,25 @@ export class CoachEngine {
       return { ...idle, live: NaN, ghostFrame: this.ghostAbs(this.lastIndex), stepFrame: this.lastIndex, progress: this.lastProgress };
     }
 
+    if (!this.gradable(held)) {
+      // tracking too unsure to grade: hold everything where it is (the attempt is still
+      // remembered, for naming a mistake once tracking is good again)
+      this.trackAttempt(frameFeatures(held, { aspect, view: 'facing' }, this.feat), t);
+      this.ungraded++;
+      this.liveCost = NaN;
+      if (this.ungraded * dt >= 1.5 && t - this.lastTipAt >= this.cfg.tipCooldownSec) {
+        const miss = this.stepNeeds().find((sd) => !held.hands.some((hd) => hd.side === sd));
+        const tip: Diagnosis = miss
+          ? { key: `show-${miss}`, text: `Keep your ${(this.tipCtx.sideWord ?? ((x: Side) => x.toLowerCase()))(miss)} hand in view.`, severity: 3, side: miss }
+          : { key: 'tracking', text: 'Tracking is unsure: more light, or hold your hands a little further apart.', severity: 2 };
+        this.lastTipAt = t;
+        this.lastTipKey = tip.key;
+        events.push({ type: 'tip', tip, step: this.step });
+      }
+      return { ...idle, live: NaN, graded: false, stepScore: this.currentBestScore, ghostFrame: this.ghostAbs(this.lastIndex), stepFrame: this.lastIndex, progress: this.lastProgress };
+    }
+    this.ungraded = 0;
+
     const f = frameFeatures(held, { aspect, view: 'facing' }, this.feat);
     const st = this.dtw.push(f, t);
     this.lastIndex = st.index;
@@ -570,6 +605,24 @@ export class CoachEngine {
       this.stillSince = -1;
       this.movedSince = true;
     }
+  }
+
+  /** The hands the current step needs. */
+  private stepNeeds(): Side[] {
+    const i = this.step;
+    if (!this.needs[i]) {
+      const s = this.pack.steps[i];
+      const fr = this.pack.frames.slice(s.start, s.end);
+      this.needs[i] = (['Left', 'Right'] as const).filter((sd) => fr.length > 0 && fr.filter((f) => f.hands.some((h) => h.side === sd)).length >= this.cfg.needFrac * fr.length);
+    }
+    return this.needs[i];
+  }
+
+  /** Is tracking good enough to grade this frame? */
+  private gradable(f: HandFrame): boolean {
+    for (const h of f.hands) if (h.score < this.cfg.gradeMinScore) return false;
+    for (const sd of this.stepNeeds()) if (!f.hands.some((h) => h.side === sd)) return false;
+    return true;
   }
 
   stepExcursion(): number {

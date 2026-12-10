@@ -734,6 +734,10 @@ table.spec {
   color: var(--good);
 }
 
+.stage-hud .warn {
+  color: var(--attn);
+}
+
 .stage-empty {
   position: absolute;
   inset: 0;

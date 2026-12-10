@@ -1,20 +1,5 @@
 [
  {
-  "id": "dev-square-knot-054",
-  "skill": "square-knot",
-  "expert": "knot-shipped",
-  "step": 2,
-  "kind": "right",
-  "error": "false fail",
-  "completed": true,
-  "score": 58.7,
-  "attempts": 1,
-  "handed": "right",
-  "mirror": false,
-  "aspect": 1.78,
-  "fps": 15
- },
- {
   "id": "dev-hand-signs-014",
   "skill": "hand-signs",
   "expert": "signs-a",
