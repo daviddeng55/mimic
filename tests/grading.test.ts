@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { buildEvalSet, EXPERTS } from '../eval/dataset';
 import { runAttempt } from '../eval/harness';
 import { computeMetrics, diagMetrics } from '../eval/report';
-import { buildExpertPack } from '../eval/skills';
+import { buildExpertPack } from '../src/sim/skills';
 import { expertFixture } from '../src/core/fixture';
 import { compactFrames } from '../src/core/skillpack';
 

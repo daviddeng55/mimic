@@ -84,6 +84,15 @@ const SCENES = {
     await until(p, () => /[A-Za-z]/.test(document.querySelector('.co-tip-text')?.textContent ?? '') && document.querySelector('.co-tip.hot'), 30000);
     await sleep(700);
   },
+  /** the closed-loop mistakes demo: waits for the first named mistake (arrow + ghost replay) */
+  async 'coach-mistakes'(p, url) {
+    await p.goto(`${url}/#/coach`);
+    await sleep(1200);
+    await p.click('mistakes', 'button');
+    await p.click('Run demo learner');
+    await until(p, () => /Close your|Turn your|Keep going|Other way|Swap roles|Move your|Wrong fingers|next step|step before|not this step|Start the move/.test(document.querySelector('.co-tip-text')?.textContent ?? ''), 40000);
+    await sleep(900);
+  },
   async 'coach-good'(p, url) {
     await p.goto(`${url}/#/coach`);
     await sleep(1200);

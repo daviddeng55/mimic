@@ -37,8 +37,8 @@ import type { RawHand } from '../core/handAssign';
 import qrcode from 'qrcode-generator';
 
 type Mode = 'idle' | 'starting' | 'camera' | 'demo';
-type DemoKind = 'good' | 'sloppy' | 'wrong' | 'lefty';
-const DEMO_KINDS: DemoKind[] = ['good', 'sloppy', 'wrong', 'lefty'];
+type DemoKind = 'good' | 'mistakes' | 'sloppy' | 'wrong' | 'lefty';
+const DEMO_KINDS: DemoKind[] = ['good', 'mistakes', 'sloppy', 'wrong', 'lefty'];
 
 const REC_FPS = 15;
 /** landmark recording stops after this long (scores continue); keeps a rep under ~2 MB */
@@ -83,6 +83,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let lastVideoTime = -1;
   // demo
   let demoFrames: HandFrame[] = [];
+  /** the closed-loop "mistakes" demo learner (shipped square-knot demo only) */
+  let demoLearner: import('../sim/demoLearner').DemoLearner | null = null;
   let demoStart = 0;
   let demoIdx = 0;
   // per-frame state
@@ -841,7 +843,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     const lefty = demoKind === 'lefty';
     if (base.source.synthetic && base.id.startsWith('demo-')) {
       // a bit larger than the expert so the demo reads like someone close to a laptop camera
-      const frames = learnerFixture(lefty ? 'good' : (demoKind as Exclude<DemoKind, 'lefty'>), seed, { scale: 1.45, mirror: lefty }).frames;
+      const frames = learnerFixture(lefty ? 'good' : (demoKind as Exclude<DemoKind, 'lefty' | 'mistakes'>), seed, { scale: 1.45, mirror: lefty }).frames;
       return { frames, aspect: 4 / 3 };
     }
     const pack = base;
@@ -853,7 +855,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       // a webcam learner faces the camera: show them the 180°-turned expert
       src = src.map((f) => ({ t: f.t, hands: f.hands.map((x) => ({ ...x, lm: x.lm.map((v, j) => (j % 3 === 0 ? 1 - v : j % 3 === 2 ? -v : v)) })) }));
     }
-    if (demoKind === 'wrong') src = src.map((f, i) => ({ t: f.t, hands: src[src.length - 1 - i].hands }));
+    if (demoKind === 'wrong' || demoKind === 'mistakes') src = src.map((f, i) => ({ t: f.t, hands: src[src.length - 1 - i].hands }));
     const frames = perturbFrames(src, {
       fps: 30,
       aspect: a,
@@ -871,7 +873,9 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     demoCal = false;
     calPanel?.el.remove();
     calPanel = null;
+    demoLearner = null;
     if (hasAngleSteps(base)) return startRodDemo();
+    if (demoKind === 'mistakes' && base.source.synthetic && base.id.startsWith('demo-')) return void startMistakesDemo();
     const d = makeDemo();
     demoFrames = d.frames;
     aspect = d.aspect;
@@ -908,6 +912,41 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     rafHandle = requestAnimationFrame(tick);
   }
 
+  /**
+   * The "mistakes" demo: a simulated learner makes a real mistake on most steps, the coach names
+   * it (tip, arrow, ghost replay), and the learner takes the tip on the next attempt.
+   */
+  async function startMistakesDemo(): Promise<void> {
+    const { DemoLearner } = await import('../sim/demoLearner');
+    const dl = new DemoLearner(1 + Math.floor(Math.random() * 1000));
+    demoLearner = dl;
+    aspect = dl.camera.cam.aspect;
+    mode = 'demo';
+    demoRow.hidden = false;
+    empty.hidden = true;
+    video.hidden = true;
+    beginSession();
+    demoStart = performance.now();
+    let next = 0;
+    const tick = () => {
+      if (mode !== 'demo' || demoLearner !== dl) return;
+      if (pausedAt) {
+        rafHandle = requestAnimationFrame(tick);
+        return;
+      }
+      const now = performance.now();
+      const el = (now - demoStart) / 1000;
+      while (next <= el && engine.state !== 'done') {
+        const raw = dl.frame(next, engine.step, false);
+        process(tracking.process(raw, next, aspect), next, now);
+        next = dl.camera.nextFrame(next);
+      }
+      flushPaint();
+      if (engine.state !== 'done') rafHandle = requestAnimationFrame(tick);
+    };
+    rafHandle = requestAnimationFrame(tick);
+  }
+
   /** Camera-free rod demo: synthetic camera frames go through the real bend detector. */
   function startRodDemo(): void {
     rodDemo = true;
@@ -936,7 +975,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       const t = (now - demoStart) / 1000;
       if (t - lastT >= 1 / 30) {
         lastT = t;
-        const bend = rodDemoAngle(demoKind, t);
+        const bend = rodDemoAngle(demoKind === 'mistakes' ? 'sloppy' : demoKind, t);
         const sc = renderRodScene({
           w: 320,
           h: 240,
@@ -1184,6 +1223,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
         case 'tip':
           setTip(ev.tip.text, true);
           activeTip = { tip: ev.tip, step: ev.step, at: performance.now() };
+          // the demo learner takes a named mistake to heart on its next attempt
+          if (demoLearner && ev.tip.mistake && ev.tip.mistake !== 'refine') demoLearner.heard(ev.step);
           break;
         case 'rep-complete':
           renderScores();
@@ -1415,7 +1456,8 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     for (const hd of lastHands) {
       drawHand(ctx, hd.lm, v, { color: COLORS.ink, width: 1.8, alpha: 0.95 });
       drawHandBox(ctx, hd, v, COLORS.ink2, `YOUR ${conv.word(hd.side).toUpperCase()}`);
-      if (prefs.labels && !engine.isAngleStep) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
+      // one thing at a time: the correction arrow replaces the angle labels while it is up
+      if (prefs.labels && !engine.isAngleStep && !arrowToDraw) drawJointAngles(ctx, hd, aspect, v, COLORS.attn);
     }
     if (lastHands.length === 2 && !engine.isAngleStep && !arrowToDraw) dimension(ctx, v, lastHands, COLORS.attn, 1);
     if (arrowToDraw) drawCorrection(ctx, v, arrowToDraw, ((performance.now() - (activeTip?.at ?? 0)) / 900) % 1);

@@ -21,7 +21,7 @@ import { buildEvalSet, EXPERTS, type Split } from './dataset';
 import { OVERRIDDEN } from './overrides';
 import { runAttempt, type AttemptOutcome } from './harness';
 import { clusters, computeMetrics, diagMetrics, EXPECTED, failures, renderResults, spliceResults } from './report';
-import { buildExpertPack } from './skills';
+import { buildExpertPack } from '../src/sim/skills';
 
 const env = process.env;
 const SPLITS: Split[] = env.EVAL_SPLIT === 'dev' ? ['dev'] : env.EVAL_SPLIT === 'test' ? ['test'] : ['dev', 'test'];

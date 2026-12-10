@@ -8,11 +8,11 @@
  * Expert packs are built the way the extractor builds a real one: landmarks with MediaPipe-like
  * noise sampled at 15 fps → gap fill → smoothing → pause segmentation.
  */
-import { renderScript, squareKnotScript, SQUARE_KNOT_LABELS, type HandPose, type Keyframe, type TwoHandPose } from '../src/core/fixture';
-import { segmentByPauses } from '../src/core/segment';
-import { compactFrames } from '../src/core/skillpack';
-import { fillGaps, smoothFrames } from '../src/core/smooth';
-import type { SkillPack, Step } from '../src/core/types';
+import { renderScript, squareKnotScript, SQUARE_KNOT_LABELS, type HandPose, type Keyframe, type TwoHandPose } from '../core/fixture';
+import { segmentByPauses } from '../core/segment';
+import { compactFrames } from '../core/skillpack';
+import { fillGaps, smoothFrames } from '../core/smooth';
+import type { SkillPack, Step } from '../core/types';
 
 export type HandKey = 'L' | 'R';
 export type Curl = HandPose['curl'];

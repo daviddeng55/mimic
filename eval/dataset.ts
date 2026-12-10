@@ -6,8 +6,8 @@
  */
 import { mulberry32 } from '../src/core/fixture';
 import type { AttemptSpec, Profile } from './harness';
-import { pick, uniform, wrongApplies, type CameraSpec, type HumanSpec, type Rand, type StepPlan } from './sim';
-import { SKILLS, WRONG_KINDS, type ExpertSpec, type SkillScript, type WrongKind } from './skills';
+import { pick, uniform, wrongApplies, type CameraSpec, type HumanSpec, type Rand, type StepPlan } from '../src/sim/sim';
+import { SKILLS, WRONG_KINDS, type ExpertSpec, type SkillScript, type WrongKind } from '../src/sim/skills';
 
 export type Split = 'dev' | 'test';
 

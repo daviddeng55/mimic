@@ -7,7 +7,7 @@ import { compactFrames } from '../src/core/skillpack';
 import './overrides';
 import { buildEvalSet, EXPERTS } from './dataset';
 import { runAttempt } from './harness';
-import { buildExpertPack } from './skills';
+import { buildExpertPack } from '../src/sim/skills';
 
 const id = process.env.EVAL_TRACE;
 

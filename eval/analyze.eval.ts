@@ -8,7 +8,7 @@ import type { SkillPack } from '../src/core/types';
 import './overrides';
 import { buildEvalSet, EXPERTS, type Split } from './dataset';
 import { runAttempt, type AttemptOutcome } from './harness';
-import { buildExpertPack } from './skills';
+import { buildExpertPack } from '../src/sim/skills';
 
 it.skipIf(!process.env.EVAL_ANALYZE)('analyze', () => {
   const split = (process.env.EVAL_SPLIT ?? 'dev') as Split;

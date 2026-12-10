@@ -17,8 +17,8 @@ import { FAIL_BELOW } from '../src/core/instructor';
 import { retargetPack } from '../src/core/retarget';
 import { HandTracking } from '../src/core/tracking';
 import type { HandObs, SkillPack } from '../src/core/types';
-import { SimCamera, SimLearner, type CameraSpec, type HumanSpec, type Rand, type StepPlan } from './sim';
-import { skillById } from './skills';
+import { SimCamera, SimLearner, type CameraSpec, type HumanSpec, type Rand, type StepPlan } from '../src/sim/sim';
+import { skillById } from '../src/sim/skills';
 
 export type Profile = 'clean' | 'mixed' | 'all-wrong';
 

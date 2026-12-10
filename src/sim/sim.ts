@@ -10,9 +10,9 @@
  *                     hand lost while the hands overlap, handedness flips, mis-tracked fingers,
  *                     hands leaving the frame, irregular frame timing.
  */
-import { gaussian, renderHand, type HandPose, type Keyframe, type TwoHandPose } from '../src/core/fixture';
-import type { RawHand } from '../src/core/handAssign';
-import type { Side } from '../src/core/types';
+import { gaussian, renderHand, type HandPose, type Keyframe, type TwoHandPose } from '../core/fixture';
+import type { RawHand } from '../core/handAssign';
+import type { Side } from '../core/types';
 import { stepSpan, type HandKey, type SkillScript, type StepSpan, type WrongKind } from './skills';
 
 export type Rand = () => number;
@@ -322,7 +322,7 @@ export class SimLearner {
 
   constructor(
     readonly skill: SkillScript,
-    readonly plan: readonly StepPlan[],
+    readonly plan: StepPlan[],
     readonly human: HumanSpec,
     private readonly rand: Rand,
   ) {
@@ -337,6 +337,13 @@ export class SimLearner {
 
   get pose(): TwoHandPose {
     return this.player.pose;
+  }
+
+  /** The learner took the coach's tip: from the next attempt on, step k is done right. */
+  correct(k: number): void {
+    if (!this.plan[k] || this.plan[k].kind === 'right') return;
+    this.plan[k] = { kind: 'right' };
+    this.persistent[k] = null;
   }
 
   /** Advance the body by dt seconds, given what the coach shows: the current step and whether the rep is over. */
