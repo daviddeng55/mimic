@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "postinstall": "node scripts/setup-assets.mjs",
     "phone": "vite --host --mode phone",
-    "phone:preview": "vite build && vite preview --host --mode phone"
+    "phone:preview": "vite build && vite preview --host --mode phone",
+    "validate:dataset": "node scripts/validate-dataset.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",
