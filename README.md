@@ -65,6 +65,26 @@ Browsers only allow the camera on `http://localhost` or `https://`. That is why 
 Signalling uses two tiny endpoints on the local Vite server (`server/signalPlugin.ts`). There is
 no STUN or TURN and no third party. Video goes phone → laptop only.
 
+## What the night build added (feat/mimic-night)
+
+The goal: point a webcam at your hands and Mimic tells you **what you did wrong and how to fix
+it**, live. Measured on 2 400 simulated step attempts ([EVAL.md](EVAL.md), progress over the
+night in [PROGRESS.md](PROGRESS.md)):
+
+| | |
+|---|---|
+| **Names the mistake** | When an attempt stalls, the coach compares it with counterfactual versions of the expert's own step (not started, half done, reversed, the next or previous step, hands' roles swapped, a hand left open, palm flipped, one hand frozen, wrong fingers) and names the closest: *"Turn your right hand over: palm the other way."* Right mistake named for 78–79 % of wrong steps, precision 80–83 %, ~1 % false alarms on right steps. Precision / recall per mistake type and confusion matrices are in EVAL.md. |
+| **Shows the fix** | One tip at a time, spoken if Voice tips is on, with an amber arrow from your hand part to the ghost's (fingertip, grip, palm, or a turn arrow for a flipped palm). After a named mistake the ghost replays the step from its start. |
+| **Never grades on bad tracking** | A frame missing a hand the step needs, or detected below 0.6 confidence, is not matched, scored or diagnosed; the HUD says `NOT GRADED · TRACKING UNSURE`. |
+| **Any camera angle** | The coach learns your camera's roll, tilt and yaw relative to the expert's view while you practise and grades as if level. A webcam turned 15° used to fail 60 % of right steps; now 2–3 %. The HUD shows the learned turn (`CAMERA ROLL 12°`). |
+| **Any skill** | A held-out skill that nothing was tuned on (folding a cloth) grades at 98.3 % with the same diagnosis quality as the tuned skills. |
+| **First minute** | The intro's first page: **Start practising now** (camera on, 3 s calibration, coaching: 0.8 s to calibrating in e2e) or **▶ 60-second demo**. |
+| **60-second demo** | A self-running, captioned tour: a simulated learner ties the knot and goes wrong, the coach names each mistake, points at the fix and the learner gets it right; then the rod bend; then an end card. From the index sheet, the intro, or `#/coach?demo=tour`. |
+| **Latency** | Frame → feedback p50 16 ms, p95 32 ms (worker MediaPipe, GPU); 21 ms p95 with the CPU throttled 4×. Diagnosing a mistake ~5 ms; a camera-angle fit ~1 ms once a second. |
+
+What could not be done without people is in [BLOCKERS.md](BLOCKERS.md): every number above is
+from simulated learners and cameras.
+
 ## What's in v2
 
 | Area | What you get |
