@@ -26,7 +26,7 @@ thing said.
 | 06:02 | 44a9530 | loop 5: name a reversed step that clearly beats the right one (wrong-direction → off-track was the top cell) | 99.5 / 98.8 | 78.7 / 79.9 | 78.1 / 83.3 | 91.4 / 90.0 |
 | 06:47 | a45b7be | loop 6: "stopped half way" only after 2.5 × the expert's step time (right → incomplete was the top false alarm) | 99.5 / 98.8 | 79.5 / 82.5 | 78.1 / 83.8 | 92.4 / 90.3 |
 | 07:01 | 6547175 | loop 7: a generic tip no longer blocks the long-attempt diagnosis (it fired at ~10 s and the step timed out at 12 s with nothing named) | 99.5 / 98.8 | 83.4 / 85.5 | 81.9 / 85.7 | 93.8 / 91.8 |
-| 07:08 | (this) | loop 8: a tip is no longer dropped when the handedness lead changes on its frame | 99.5 / 98.8 | 84.1 / 84.9 | 82.5 / 85.2 | 94.0 / 92.1 |
+| 07:08 | a1a7a4a | loop 8: a tip is no longer dropped when the handedness lead changes on its frame | 99.5 / 98.8 | 84.1 / 84.9 | 82.5 / 85.2 | 94.0 / 92.1 |
 
 ## Log
 
