@@ -50,6 +50,10 @@ export interface HandedDecision {
   scores: [number, number];
 }
 
+/** step activity (see CoachEngine.stepActivity) that counts as moving, and as not moving */
+const ACTIVE = 0.5;
+const IDLE = 0.25;
+
 export class HandedCoach {
   readonly base: SkillPack;
   readonly mode: Handedness;
@@ -143,6 +147,13 @@ export class HandedCoach {
   private leader(): number {
     const [a, b] = this.engines;
     if (!b) return 0;
+    // the hypothesis whose working hand is moving beats one whose working hand sits still (with
+    // the other hand resting in view, the mirrored hypothesis follows the resting hand: it can fit
+    // a wrong attempt better and would then be the one diagnosing it)
+    const on = (x: number) => x >= ACTIVE;
+    const off = (x: number) => x < IDLE;
+    if (on(a.stepActivity) && off(b.stepActivity)) return 0;
+    if (on(b.stepActivity) && off(a.stepActivity)) return 1;
     const ca = a.liveCostValue;
     const cb = b.liveCostValue;
     if (Number.isNaN(cb)) return 0;

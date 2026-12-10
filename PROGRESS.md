@@ -29,6 +29,7 @@ thing said.
 | 07:08 | a1a7a4a | loop 8: a tip is no longer dropped when the handedness lead changes on its frame | 99.5 / 98.8 | 84.1 / 84.9 | 82.5 / 85.2 | 94.0 / 92.1 |
 | 07:19 | 48808e1 | loop 9: "nearly" needs the right movement to fit well (≤ 0.3), else off-track | 99.5 / 98.8 | 85.1 / 85.1 | 83.3 / 84.7 | 94.3 / 92.4 |
 | 07:33 | cab8ee0 | eval set v3: two behaviour/step pairs that cannot be told from not starting dropped (same coach) | 99.3 / 98.7 | 85.6 / 85.6 | 85.1 / 86.7 | 94.3 / 93.2 |
+| 07:45 | (this) | loop 10: with a resting hand in view, the hypothesis whose working hand moves leads (the resting hand was being diagnosed) | 99.3 / 98.7 | 85.1 / 85.1 | 85.3 / 86.9 | 94.2 / 93.3 |
 
 ## Log
 

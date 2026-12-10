@@ -5,7 +5,7 @@
  */
 import { ViewEstimator } from './view';
 import { AngleFilter, angleScore, angleTip, type AngleSample } from './angle';
-import { FEAT_DIM, frameDistance, frameFeatures, meanFeatures } from './features';
+import { FEAT_DIM, frameDistance, frameFeatures, meanFeatures, OFF_MASK } from './features';
 import { StreamingDTW, type StreamState } from './dtw';
 import { costToScore, DEFAULT_C50, weightedTotal } from './scoring';
 import { packAspect, stepDuration } from './skillpack';
@@ -224,6 +224,9 @@ export class CoachEngine {
   private startPose: Float32Array | null = null;
   /** largest distance from the step's starting pose so far (diagnostics) */
   startDrift = 0;
+  /** the same, counting only the hands this step uses (see stepActivity) */
+  private needDrift = 0;
+  private needStart: Float32Array | null = null;
   /** what triggered the last diagnosis: 1 idle, 2 settled, 3 long (diagnostics) */
   private trigger = 0;
   /** last mistake named in this step */
@@ -283,6 +286,8 @@ export class CoachEngine {
     this.movedSince = false;
     this.startPose = null;
     this.startDrift = 0;
+    this.needDrift = 0;
+    this.needStart = null;
     this.lastMistake = null;
     if (i < this.expert.length && this.expert[i].length) this.dtw = new StreamingDTW(this.expert[i], frameDistance);
   }
@@ -627,6 +632,9 @@ export class CoachEngine {
       const drift = frameDistance(recent, this.startPose);
       this.startDrift = Math.max(this.startDrift, drift);
     }
+    const mine = this.onlyNeeded(recent);
+    if (!this.needStart) this.needStart = mine;
+    else this.needDrift = Math.max(this.needDrift, frameDistance(mine, this.needStart));
     const d = frameDistance(recent, meanFeatures(this.attempt.slice(b, c)));
     if (d <= this.cfg.stillDist) {
       if (this.stillSince < 0) this.stillSince = t;
@@ -634,6 +642,25 @@ export class CoachEngine {
       this.stillSince = -1;
       this.movedSince = true;
     }
+  }
+
+  /** A copy of `f` without the hands the current step does not use (a resting hand in view). */
+  private onlyNeeded(f: Float32Array): Float32Array {
+    const need = this.stepNeeds();
+    const g = Float32Array.from(f);
+    if (!need.includes('Left')) g[OFF_MASK] = 0;
+    if (!need.includes('Right')) g[OFF_MASK + 1] = 0;
+    return g;
+  }
+
+  /**
+   * How far the hands this step uses have moved since it began, relative to how far the expert's
+   * move goes (0 = not at all). Under a wrong handedness hypothesis the "working" hand is often
+   * the one resting in view, and it does not move.
+   */
+  get stepActivity(): number {
+    const ex = this.stepExcursion();
+    return ex > 0 ? this.needDrift / ex : 0;
   }
 
   /** The hands the current step needs. */
