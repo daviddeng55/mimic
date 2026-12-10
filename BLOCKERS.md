@@ -20,3 +20,8 @@ are covered by e2e tests with a fake camera.
 **To unblock:** record 5–10 learners doing the square knot on a laptop webcam (right and wrong,
 with notes of what went wrong), plus one or two real expert tutorials, and add them as a
 labelled set next to the synthetic one (`eval/`).
+
+- 09:14 — e2e `phone-rep` timed out once ("the rep completing", 60 s) in a full `npm run e2e`
+  run; it passed 6/6 times alone (with and without the loop-13 change) and 40/40 on the next
+  full run. Looks like load-dependent timing in the two-tab phone test, not a coach regression.
+  Not fixed; watch for it.
