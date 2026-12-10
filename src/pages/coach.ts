@@ -26,6 +26,8 @@ import { cachedLayer, COLORS, drawDimension, drawGrid, drawHand, drawHandBox, dr
 import { speak, speechAvailable, stopSpeaking } from '../ui/speech';
 import type { HandTracker } from '../vision/handTracker';
 import { lanInfo, PhoneReceiver, phoneUrl } from '../net/phoneLink';
+import { LatencyMeter } from '../core/latency';
+import type { RawHand } from '../core/handAssign';
 import qrcode from 'qrcode-generator';
 
 type Mode = 'idle' | 'starting' | 'camera' | 'demo';
@@ -99,6 +101,33 @@ export async function mount(root: HTMLElement): Promise<() => void> {
   let lastFrameAt = 0;
   let lastSideRender = 0;
   let warm = 0; // frames processed this session; the first few include MediaPipe warm-up
+  /** frame-to-feedback: camera capture → overlay and HUD drawn in a rendering update */
+  const latency = new LatencyMeter(600);
+  const detLat = new LatencyMeter(600);
+  // dev-only profiling aid: synthetic hands when MediaPipe sees none (`#/coach?start=camera&bench=hands`)
+  let benchHands: ((t: number) => RawHand[]) | null = null;
+  if (import.meta.env.DEV && new URLSearchParams(location.hash.split('?')[1] ?? '').get('bench') === 'hands') {
+    const { learnerFixture } = await import('../core/fixture');
+    const fr = learnerFixture('good', 3, { scale: 1.45 }).frames.filter((f) => f.hands.length);
+    const dur = fr[fr.length - 1].t - fr[0].t;
+    benchHands = (t) => {
+      const k = fr[Math.min(fr.length - 1, Math.floor(((t % dur) / dur) * fr.length))];
+      return k.hands.map((x) => ({ side: x.side, score: 0.95, lm: x.lm.slice() }));
+    };
+  }
+  /** dev-only: `&delegate=cpu` forces MediaPipe's CPU delegate (a laptop without a usable GPU) */
+  const forceCpu = import.meta.env.DEV && new URLSearchParams(location.hash.split('?')[1] ?? '').get('delegate') === 'cpu';
+  const devDelegates = (): ('GPU' | 'CPU')[] | undefined => (forceCpu ? ['CPU'] : undefined);
+  (window as unknown as { __mimicPerf?: () => unknown }).__mimicPerf = () => ({
+    mode,
+    path: 'main',
+    delegate: tracker?.delegate,
+    fps,
+    latency: latency.stats(),
+    detect: detLat.stats(),
+    match: matchMs,
+    reset: () => (latency.reset(), detLat.reset()),
+  });
 
   // ---------------------------------------------------------------- elements
   const video = h('video', { class: 'co-video', muted: true, playsinline: true, autoplay: true });
@@ -343,7 +372,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
       startMsg.textContent = 'Loading MediaPipe Hands…';
       if (!tracker) {
         const { HandTracker } = await import('../vision/handTracker');
-        tracker = await HandTracker.create();
+        tracker = await HandTracker.create({ delegates: devDelegates() });
       }
       if (disposed || !stream) return stopAll();
       mode = 'camera';
@@ -483,20 +512,24 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     else rafHandle = requestAnimationFrame(() => onCameraFrame());
   }
 
-  function onCameraFrame(): void {
+  function onCameraFrame(_now?: number, meta?: VideoFrameCallbackMetadata): void {
     if (mode !== 'camera' || !tracker) return;
     if (video.currentTime !== lastVideoTime && video.readyState >= 2) {
       lastVideoTime = video.currentTime;
       lastFrameWall = performance.now();
       const now = performance.now();
-      const raw = tracker.detect(video, now);
+      const captured = meta?.captureTime ?? meta?.presentationTime ?? now;
+      let raw = tracker.detect(video, now);
       const det = performance.now() - now;
+      if (warm > 3) detLat.add(det);
+      if (benchHands && !raw.length) raw = benchHands((now - clock0) / 1000);
       if (warm > 3) detMs = detMs ? detMs * 0.9 + det * 0.1 : det;
       const t = (now - clock0) / 1000;
       if (calPanel && warm % 5 === 0) lastLuma = sampleLuma();
       const tr = tracking.process(raw, t, aspect);
       const sample = !calPanel && engine.isAngleStep ? measureFromVideo(tr.hands) : undefined;
       process(tr, t, now, sample);
+      if (warm > 3) latency.add(performance.now() - captured);
     }
     scheduleCamera();
   }
@@ -1215,6 +1248,7 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     window.removeEventListener('resize', onResize);
     window.removeEventListener('mimic:active-pack', onActive);
     window.removeEventListener('mimic:learner', onLearner);
+    delete (window as unknown as { __mimicPerf?: unknown }).__mimicPerf;
   };
 }
 
