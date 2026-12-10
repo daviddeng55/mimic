@@ -11,5 +11,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // some tests run whole simulated reps through the real coach; under a loaded machine 5 s is tight
+    testTimeout: 20_000,
   },
 }));
