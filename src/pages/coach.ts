@@ -381,6 +381,22 @@ export async function mount(root: HTMLElement): Promise<() => void> {
     }
   }
 
+  // A phone turned between portrait and landscape mid-session sends frames of a new shape (a
+  // webcam can too, when the browser renegotiates). The stage, the overlay and the tracker's
+  // isotropic scaling must follow the stream's real aspect, or the hands are stretched and the
+  // pose features distorted. Filters and the ghost anchor hold old-frame positions: reset them.
+  video.addEventListener('resize', () => {
+    if ((mode !== 'camera' && mode !== 'starting') || !video.videoWidth || !video.videoHeight) return;
+    const a = video.videoWidth / video.videoHeight;
+    if (Math.abs(a - aspect) < 0.01) return;
+    aspect = a;
+    tracking.reset();
+    lastTrack = null;
+    anchor = null;
+    lastBend = null;
+    drawStage();
+  });
+
   // ---------------------------------------------------------------- phone camera (WebRTC over the LAN)
   phoneBtn.addEventListener('click', () => void startPhone());
   /** Shows the QR code and waits for a phone. `room` reuses a code (reconnecting after a drop). */

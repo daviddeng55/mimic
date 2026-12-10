@@ -1768,13 +1768,16 @@ table.spec {
   background: var(--paper-2, #071a2e);
   aspect-ratio: 3 / 4;
   max-height: 62vh;
+  max-width: 100%;
+  margin: 0 auto;
   overflow: hidden;
 }
 
+/* the whole frame the laptop receives: no crop, so framing the hands here frames them there */
 .ph-video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 

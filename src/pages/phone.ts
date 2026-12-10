@@ -26,12 +26,21 @@ export function mount(root: HTMLElement): () => void {
   const flipBtn = h('button', { class: 'btn', disabled: true }, 'Switch camera');
   const msg = h('p', { class: 'ph-msg' }, 'Prop the phone up facing your hands, about an arm’s length away, then start the camera.');
 
+  const stageEl = h('div', { class: 'ph-stage' }, video, placeholder, overlay);
+  // show the whole frame the laptop receives, portrait or landscape (the phone may be turned)
+  video.addEventListener('resize', () => {
+    const { videoWidth: w, videoHeight: hgt } = video;
+    if (!w || !hgt) return;
+    stageEl.style.aspectRatio = `${w} / ${hgt}`;
+    stageEl.style.width = `min(100%, calc(62vh * ${(w / hgt).toFixed(4)}))`;
+  });
+
   root.append(
     h(
       'div',
       { class: 'ph' },
       h('header', { class: 'ph-head' }, h('span', { class: 'ph-brand' }, 'MIMIC'), h('span', { class: 'label' }, 'PHONE CAMERA'), h('span', { class: 'mono dim' }, room ? `ROOM ${room.slice(0, 4).toUpperCase()}…` : '')),
-      h('div', { class: 'ph-stage' }, video, placeholder, overlay),
+      stageEl,
       state,
       h('div', { class: 'row ph-row' }, startBtn, flipBtn),
       msg,
