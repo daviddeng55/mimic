@@ -143,11 +143,12 @@ export class HandTracking {
         status[s] = 'tracked';
         continue;
       }
-      this.filters[s].reset();
       const l = this.last[s];
-      if (!l) continue;
-      const gap = t - l.t;
-      status[s] = gap <= this.opts.holdSec ? 'held' : gap <= this.opts.lostSec ? 'lost' : 'absent';
+      const gap = l ? t - l.t : Infinity;
+      status[s] = !l ? 'absent' : gap <= this.opts.holdSec ? 'held' : gap <= this.opts.lostSec ? 'lost' : 'absent';
+      // keep the filter across a short dropout (dim light: MediaPipe misses every other frame);
+      // a hand that is really gone starts afresh
+      if (status[s] !== 'held') this.filters[s].reset();
       if (status[s] === 'absent') delete this.last[s];
     }
     return { hands, status, last: { ...this.last }, rejected };

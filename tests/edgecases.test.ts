@@ -210,7 +210,7 @@ describe('edge: low light', () => {
     expect(tr.process([handAt(0.1, 'Left', 0.4, 0.3)], n / 30, A).hands.some((x) => x.lm[0] < 0.2)).toBe(false);
   });
 
-  it.skip('a hand detected every other frame is still smoothed' /* B3 */, () => {
+  it('a hand detected every other frame is still smoothed', () => {
     const tr = new HandTracking();
     const rand = mulberry32(13);
     const truth = handAt(0.5).lm;
