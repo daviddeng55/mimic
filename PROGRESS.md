@@ -22,7 +22,8 @@ thing said.
 | 04:53 | b3623a0 | loop 1: "previous" needs late movement (static → previous was the worst cell) | 99.4 / 98.7 | 79.5 / 81.3 | 77.3 / 82.6 | 91.9 / 89.8 |
 | 04:57 | 492eb05 | loop 2: no "not started" for a learner who kept moving (wrong-direction → not-started) | 99.4 / 98.7 | 80.2 / 82.0 | 78.3 / 83.7 | 92.2 / 90.2 |
 | 05:33 | 4c642d9 | loop 3: camera-angle estimator. **Turned camera (roll 15°): 59.3 → 97.3 % dev, 63.1 → 97.3 % test**; tilt 25°: 54 → 96 % | 99.4 / 98.7 | 78.2 / 80.0 | 77.5 / 82.3 | 91.3 / 89.7 |
-| 05:53 | next | loop 4: the estimator learns yaw too (camera off to one side: 62.8 → 97.8 % dev, 65.8 → 97.5 % test) | 99.5 / 98.8 | 77.5 / 78.7 | 77.1 / 82.2 | 91.0 / 89.6 |
+| 05:53 | 217524b | loop 4: the estimator learns yaw too (camera off to one side: 62.8 → 97.8 % dev, 65.8 → 97.5 % test) | 99.5 / 98.8 | 77.5 / 78.7 | 77.1 / 82.2 | 91.0 / 89.6 |
+| 06:08 | next | loop 5: name a reversed step that clearly beats the right one (wrong-direction → off-track was the top cell) | 99.5 / 98.8 | 78.7 / 79.9 | 78.1 / 83.3 | 91.4 / 90.0 |
 
 ## Log
 
@@ -50,4 +51,11 @@ thing said.
   grades as if level: 96–98 % at those angles. HUD shows "CAMERA ROLL n° TILT m°" once it is
   noticeable; the estimate carries across reps. Cost with a level camera: ~2 points of
   diagnosis recall on dev (1 on test).
+- Loop 4: yaw (camera off to one side) added to the simulator and the estimator: 20° yaw
+  failed 56 % of right steps, now 2.3 %. Latency re-profiled with the estimator on: p50 16 ms,
+  p95 32 ms (p95 21 ms at 4× CPU throttle), no long tasks.
+- Loop 5: wrong-direction → off-track was the largest confusion cell (10 dev, 11 test). The
+  reversed-step template explained those attempts far better than the step itself, but a
+  runner-up (often "previous") was within the clarity margin. A reversed step that beats the
+  right one by ≥ 0.25 is now named. wrong-way recall 64 → 76 % (dev).
 

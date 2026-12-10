@@ -82,6 +82,12 @@ export interface MistakeConfig {
    * movement was the tail of the previous step: the learner has not started this one.
    */
   prevLateFrac: number;
+  /**
+   * The reversed step is named even when another template is nearly as cheap, if it explains the
+   * attempt at most this well (cost) and at least `wrongWayGap` better than the step done right.
+   */
+  wrongWayMax: number;
+  wrongWayGap: number;
 }
 
 export const DEFAULT_MISTAKE: MistakeConfig = {
@@ -94,6 +100,8 @@ export const DEFAULT_MISTAKE: MistakeConfig = {
   clearMargin: 0.15,
   offTrackHard: 0.65,
   prevLateFrac: 0.3,
+  wrongWayMax: 0.6,
+  wrongWayGap: 0.25,
 };
 
 // ---------------------------------------------------------------- hand geometry in feature space
@@ -504,7 +512,8 @@ export function diagnoseAttempt(inp: DiagnoseInput): Mistake | null {
   const last = inp.learner[inp.learner.length - 1];
   const margin = Number.isFinite(second) ? second - bestC : 1;
   // nothing explains the attempt well, and no mistake explains it clearly better than the others
-  const clear = best && bestC <= cfg.offTrackHard && margin >= cfg.clearMargin && bestC + cfg.clearMargin <= rightC;
+  const reversed = best?.kind === 'wrong-way' && bestC <= cfg.wrongWayMax && rightC - bestC >= cfg.wrongWayGap;
+  const clear = reversed || (best && bestC <= cfg.offTrackHard && margin >= cfg.clearMargin && bestC + cfg.clearMargin <= rightC);
   if (Math.min(bestC, rightC) > cfg.offTrack && !clear) {
     return { kind: 'off-track', key: 'off-track', text: `That's not this step. Watch the ghost do "${inp.label}", then copy it.`, cost: Math.min(bestC, rightC), margin, costs };
   }
