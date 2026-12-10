@@ -4,9 +4,10 @@
  *   raw hands → confidence gate → side stabiliser → teleport gate → 1€ filter → status
  *
  *  - Confidence gate: detections below `minScore` are treated as not seen.
- *  - Teleport gate: a wrist that jumps further than `maxJumpPalms` palm widths between two
- *    consecutive frames is almost always a misdetection (the other hand, a face, the rope).
- *    The jump is accepted only if the next frame confirms it.
+ *  - Teleport gate: a wrist that jumps further than `maxJumpPalms` palm widths per frame is
+ *    almost always a misdetection (the other hand, a face, the rope). The allowance grows with
+ *    the frames elapsed since the last sighting (a fast hand that blurred out for a frame has
+ *    moved further), and a jump is accepted when the next detection continues from it.
  *  - Status per side for the UI: `tracked` → `held` (the coach is bridging a short dropout
  *    with the last pose) → `lost` (shown as a fading outline, not scored) → `absent`.
  */
@@ -60,6 +61,9 @@ export class HandTracking {
   private filters: Record<Side, OneEuro>;
   private last: Partial<Record<Side, { hand: HandObs; t: number }>> = {};
   private pending: Partial<Record<Side, { x: number; y: number; t: number }>> = {};
+  /** typical time between frames (s), learned from the stream */
+  private frameDt = 1 / 30;
+  private lastT = NaN;
 
   constructor(opts: Partial<TrackOptions> = {}) {
     this.opts = { ...DEFAULT_TRACK, ...opts };
@@ -72,11 +76,16 @@ export class HandTracking {
     this.filters.Right.reset();
     this.last = {};
     this.pending = {};
+    this.frameDt = 1 / 30;
+    this.lastT = NaN;
   }
 
   /** `filter: false` skips the 1€ filter (input already smooth, e.g. synthetic). */
   process(raw: readonly RawHand[], t: number, aspect: number, filter = true): TrackResult {
     let rejected = 0;
+    const dtIn = t - this.lastT;
+    if (dtIn > 0 && dtIn < 0.5) this.frameDt += 0.1 * (dtIn - this.frameDt);
+    this.lastT = t;
     const confident = raw.filter((r) => {
       const ok = r.score >= this.opts.minScore;
       if (!ok) rejected++;
@@ -90,9 +99,12 @@ export class HandTracking {
         const [px, py, ps] = wristAndPalm(prev.hand.lm, aspect);
         const [x, y, s] = wristAndPalm(hd.lm, aspect);
         const jump = Math.hypot(x - px, y - py) / ((ps + s) / 2);
-        if (jump > this.opts.maxJumpPalms) {
+        // frames since the last sighting (a missed frame or two during fast motion)
+        const frames = Math.max(1, Math.min(3, (t - prev.t) / this.frameDt));
+        if (jump > this.opts.maxJumpPalms * frames) {
           const pend = this.pending[hd.side];
-          const confirmed = pend && t - pend.t <= this.opts.jumpWindowSec && Math.hypot(x - pend.x, y - pend.y) / s < 1;
+          // confirmed when this detection continues from the jumped-to place at a plausible speed
+          const confirmed = pend && t - pend.t <= this.opts.jumpWindowSec && Math.hypot(x - pend.x, y - pend.y) / s <= this.opts.maxJumpPalms;
           if (!confirmed) {
             this.pending[hd.side] = { x, y, t };
             rejected++;

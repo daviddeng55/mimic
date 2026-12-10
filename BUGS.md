@@ -1,0 +1,19 @@
+# Bugs
+
+Found by the edge-case tests in [`tests/edgecases.test.ts`](tests/edgecases.test.ts) (no hands,
+one hand, fast motion, low light), which drive the live pipeline after MediaPipe (confidence gate →
+side stabiliser → teleport gate → 1€ filter → coach engines) with synthetic landmarks shaped like
+MediaPipe's failure modes. Each bug was fixed in its own commit, together with the test that
+exposed it.
+
+Edge cases that already behaved and are now pinned by tests: an empty scene never starts a rep or
+tips; hands vanishing mid-step neither advance nor time out the step, and the "show your hands"
+tip is rate-limited; tracking forgets a hand after `lostSec`; calibration asks for hands and
+refuses a dark scene; a lone hand whose label flips every frame keeps one side; a one-handed
+learner is told to show the other hand; one hand leaving for 1 s costs a few points; 2× speed and
+an ≈ 8 fps irregular detector still complete the rep; the 1€ filter follows a fast sweep within
+half a palm; dim, jittery tracking with 15 % dropouts still completes a good rep.
+
+| ID | Edge case | Symptom | Cause | Fix |
+|---|---|---|---|---|
+| B1 | Fast motion | A fast-moving hand that MediaPipe misses for a single frame (motion blur) was dropped for ~0.15 s, three more frames, before tracking resumed. | The teleport gate measured the jump from the last accepted position, which is stale after a missed frame, against a fixed per-frame limit; and a jump was only "confirmed" if the next detection was within 1 palm of it, which a moving hand never is. | `core/tracking.ts`: the allowance is `maxJumpPalms` × frames elapsed since the last sighting (frame interval learned from the stream, capped at 3), and a pending jump is confirmed when the next detection continues from it at a plausible speed (≤ `maxJumpPalms`). A far misdetection right after a missed frame is still rejected (test). |
