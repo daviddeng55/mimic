@@ -446,6 +446,24 @@ through a turned camera is still 0–7 points below a level one: the estimator's
 leaves out the 40 % of pairs that fit worst, and some of a mistake's frames turn it anyway. `npm test`
 guards a 12° roll + 15° tilt slice at ≥ 93 %.
 
+### All at once
+
+A more realistic webcam session puts the night's stresses together: 1.5× the eval's landmark
+jitter, a camera rolled 10° and tilted 15°, and learners 1.3× slower
+(`EVAL_CAM='{"noiseX":1.5}' EVAL_VIEW='{"roll":10,"tilt":15}' EVAL_HUMAN='{"speedX":1.3}'`).
+Measured after D21:
+
+| split | step accuracy | diagnosis recall / precision | false alarms | coach accuracy | time to tip (median / p90) |
+|---|---:|---:|---:|---:|---:|
+| dev | 98.2 % | 72.6 % / 73.3 % | 11 | 88.8 % | 7.2 s / 10.3 s |
+| test | 98.0 % | 72.0 % / 73.8 % | 13 | 86.3 % | 6.9 s / 10.6 s |
+| held-out skill | 89.5 % | 65.2 % / 73.6 % | 9 | 77.0 % | 6.6 s / 10.1 s |
+
+Grading holds up on the tuned skills. Naming the mistake loses about 12 points, against about 4
+for each stress alone, and tips come later because every wait stretches. The held-out skill
+suffers most (grading 98.5 → 89.5 %). That is the next thing to fix: the camera-angle estimator
+and the jitter-aware stillness were each tuned with the other stresses off.
+
 ### Noisy camera
 
 The eval's cameras have the landmark jitter of a decent webcam in good light (wrist σ 1.2–3.5 %
